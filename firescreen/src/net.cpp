@@ -28,22 +28,31 @@ bool waitConnected(uint32_t timeoutMs) {
 
 }  // namespace
 
-bool connect() {
+void begin() {
   WiFi.persistent(false);  // don't wear flash with credential writes
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);  // full speed while awake; radio is cut in off()
-
-  if (sCacheValid) {
+  if (sCacheValid)
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD, sChannel, sBssid, true);
+  else
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+}
+
+bool connect() {
+  if (sCacheValid) {
     if (waitConnected(WIFI_FAST_CONNECT_TIMEOUT_MS)) return true;
     // AP moved channel or roamed — fall back to a full scan.
     sCacheValid = false;
     WiFi.disconnect();
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   }
+  return waitConnected(WIFI_CONNECT_TIMEOUT_MS);
+}
 
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  if (!waitConnected(WIFI_CONNECT_TIMEOUT_MS)) return false;
-  return true;
+void setupHttp(HTTPClient& http) {
+  http.useHTTP10(true);
+  http.setTimeout(HTTP_TIMEOUT_MS);
+  http.setConnectTimeout(HTTP_TIMEOUT_MS);
 }
 
 void rememberConnection() {

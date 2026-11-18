@@ -29,6 +29,9 @@ constexpr int PIN_BATT_EN = 6;   // must be driven HIGH to power the divider
 // Behavior
 // ---------------------------------------------------------------------------
 constexpr uint32_t REFRESH_INTERVAL_S = 5 * 60;  // wake + redraw cadence
+// Weather/AirNow update hourly upstream, so they are cached across deep
+// sleep and refetched at this cadence (or on a refresh/full key press).
+constexpr uint32_t SLOW_REFRESH_S = 30 * 60;
 constexpr uint32_t PARTIAL_PER_FULL = 5;         // every Nth refresh is a full one
 constexpr uint32_t KEY_HOLD_FULL_MS = 800;       // hold refresh key this long = full
 // Boot window to enter USB test mode. Long enough for the host to
@@ -83,6 +86,7 @@ constexpr int16_t SPINNER_BOX = 56;  // white-padded box for the refresh icon
 // clearly visible dot, per the mockup.
 constexpr uint16_t CHART_BUCKETS_24H = 44;  // one dot per ~33 min
 constexpr uint16_t CHART_BUCKETS_7D = 52;   // one dot per ~3.2 h
-constexpr uint16_t CHART_MAX_BUCKETS = 52;
+constexpr uint16_t CHART_MAX_BUCKETS =
+    CHART_BUCKETS_24H > CHART_BUCKETS_7D ? CHART_BUCKETS_24H : CHART_BUCKETS_7D;
 
 constexpr bool SHOW_BATTERY = true;  // small % next to the "updated" stamp

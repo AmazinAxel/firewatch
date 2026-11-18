@@ -68,7 +68,6 @@ void applyPayload(const JsonDocument& doc, Dashboard& d) {
   if (doc["battery"].is<int>()) {
     d.batt.ok = true;
     d.batt.pct = doc["battery"];
-    d.batt.volts = 3.3f + 0.9f * d.batt.pct / 100.0f;
   }
   d.now = doc["now"] | 0;
 }

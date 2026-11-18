@@ -7,6 +7,13 @@
 
 #include "model.h"
 
+// Font pointers into the generated tables. Those tables are static, so only
+// render.cpp includes them and defines these.
+namespace fonts {
+extern const GFXfont *R14, *R18, *R28, *B28, *B36, *B44, *B64, *B80, *B112,
+    *B144;
+}  // namespace fonts
+
 namespace render {
 
 // The generated Iosevka fonts keep the degree sign in slot 0x7f (DEL).

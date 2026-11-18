@@ -4,6 +4,8 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 
+#include "net.h"
+
 namespace airnow {
 
 void fetch(GovAqi& gov) {
@@ -12,9 +14,7 @@ void fetch(GovAqi& gov) {
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient http;
-  http.useHTTP10(true);  // no chunked encoding — we parse the raw stream
-  http.setTimeout(HTTP_TIMEOUT_MS);
-  http.setConnectTimeout(HTTP_TIMEOUT_MS);
+  net::setupHttp(http);
   // The current-generation observation endpoint (the classic zipCode API
   // only reported PM2.5 here; this one returns every pollutant, matching
   // the homelab webserver's AirNow number).
