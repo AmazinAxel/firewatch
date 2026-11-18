@@ -4,6 +4,7 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 
+#include "net.h"
 #include "timeutil.h"
 
 namespace weather {
@@ -32,9 +33,7 @@ constexpr const char* kAqiUrl =
 void fetchAqiForecast(WiFiClientSecure& client, DayForecast days[2],
                       const char dates[2][11]) {
   HTTPClient http;
-  http.useHTTP10(true);
-  http.setTimeout(HTTP_TIMEOUT_MS);
-  http.setConnectTimeout(HTTP_TIMEOUT_MS);
+  net::setupHttp(http);
   if (!http.begin(client, kAqiUrl)) return;
   int code = http.GET();
   if (code != HTTP_CODE_OK) {
@@ -67,9 +66,7 @@ void fetch(CurrentWeather& cur, DayForecast days[2], time_t& nowOut) {
   WiFiClientSecure client;
   client.setInsecure();  // public weather data; skip cert store to save RAM/time
   HTTPClient http;
-  http.useHTTP10(true);  // no chunked encoding — we parse the raw stream
-  http.setTimeout(HTTP_TIMEOUT_MS);
-  http.setConnectTimeout(HTTP_TIMEOUT_MS);
+  net::setupHttp(http);
   const char* dateHeader[] = {"Date"};
   http.collectHeaders(dateHeader, 1);
   if (!http.begin(client, kUrl)) return;

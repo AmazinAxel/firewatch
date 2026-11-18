@@ -92,7 +92,7 @@ int main() {
     days(d, 1, 3, 92, 67);
     aq(d, 34, 34, 12, 28);
     fillHistory(d.hist, false, 15, 55);
-    d.batt = {true, 4.0f, 87};
+    d.batt = {true, 87};
     render::draw(canvas, d);
     savePgm(canvas, "preview_normal");
   }
@@ -103,7 +103,7 @@ int main() {
     days(d, 95, 61, 108, 70, 412, 388);
     aq(d, 402, 402, 309, 311);
     fillHistory(d.hist, false, 250, 460);
-    d.batt = {true, 3.4f, 12};
+    d.batt = {true, 12};
     render::draw(canvas, d);
     savePgm(canvas, "preview_hazardous");
   }
@@ -114,7 +114,7 @@ int main() {
     days(d, 2, 45, 97, 69);
     aq(d, 258, 258, 145, 201);
     fillHistory(d.hist, false, 120, 290);
-    d.batt = {true, 3.8f, 54};
+    d.batt = {true, 54};
     render::draw(canvas, d);
     savePgm(canvas, "preview_very_unhealthy");
   }
@@ -125,7 +125,7 @@ int main() {
     days(d, 73, 71, -3, -18);
     aq(d, 51, 51, 22, 48);
     fillHistory(d.hist, false, 20, 80);
-    d.batt = {true, 4.2f, 100};
+    d.batt = {true, 100};
     render::draw(canvas, d);
     savePgm(canvas, "preview_freezing");
   }
@@ -137,7 +137,7 @@ int main() {
     aq(d, 77, 77, 41, 65);
     fillHistory(d.hist, true, 30, 180);
     for (int i = 20; i < 24; ++i) d.hist.v[i] = -1;
-    d.batt = {true, 3.9f, 66};
+    d.batt = {true, 66};
     render::draw(canvas, d);
     savePgm(canvas, "preview_week");
   }

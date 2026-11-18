@@ -13,8 +13,6 @@
 #include "timeutil.h"
 #include "weather.h"
 
-// The generated font/icon tables are static, so exactly one translation unit
-// may include them; other modules access fonts through these pointers.
 namespace fonts {
 const GFXfont* R14 = &IosevkaR14;
 const GFXfont* R18 = &IosevkaR18;

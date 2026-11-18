@@ -4,12 +4,22 @@
 // with the resulting IP cached in RTC memory, and a hard radio-off.
 #pragma once
 
+#include <HTTPClient.h>
 #include <IPAddress.h>
 
 namespace net {
 
-// Connect to WIFI_SSID. Returns false on timeout (dashboard still renders).
+// Start associating with WIFI_SSID in the background (returns immediately),
+// so the connection comes up while the panel initializes.
+void begin();
+
+// Wait for the association started by begin(). Returns false on timeout
+// (dashboard still renders).
 bool connect();
+
+// Shared request settings: HTTP/1.0 (no chunked framing — bodies are parsed
+// straight off the stream) and HTTP_TIMEOUT_MS for connect and reads.
+void setupHttp(HTTPClient& http);
 
 // Resolve HOMELAB_HOST. Uses the RTC-cached IP when present; falls back to
 // an mDNS query for *.local names or DNS otherwise. Returns INADDR_NONE on

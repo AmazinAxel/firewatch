@@ -8,16 +8,16 @@
 #include "secrets.h"
 
 // --- Tuning ---------------------------------------------------------------
-const int   rxPin        = 5;      // SDS011 TXD -> ESP32 RX
-const int   txPin        = 4;      // SDS011 RXD -> ESP32 TX
+constexpr int      RX_PIN = 5;     // SDS011 TXD -> ESP32 RX
+constexpr int      TX_PIN = 4;     // SDS011 RXD -> ESP32 TX
 // Nova specs ~30s for the fan to fully exchange the chamber air; sampling then
 // runs through the stable tail (~44s total fan-on per cycle).
-const uint32_t WARMUP_MS = 30000;  // fan spin-up before we trust a reading
-const int   DISCARD_COUNT = 2;     // toss the first reads after warm-up
-const int   SAMPLE_COUNT = 12;     // readings to median-average per cycle
-const uint32_t SAMPLE_GAP_MS = 1000;
-const uint32_t MEASURE_INTERVAL_MS = 600000UL; // ~10 min between readings
-const uint32_t WIFI_CONNECT_TIMEOUT_MS = 15000;
+constexpr uint32_t WARMUP_MS = 30000;  // fan spin-up before we trust a reading
+constexpr int      DISCARD_COUNT = 2;  // toss the first reads after warm-up
+constexpr int      SAMPLE_COUNT = 12;  // readings to median-average per cycle
+constexpr uint32_t SAMPLE_GAP_MS = 1000;
+constexpr uint32_t MEASURE_INTERVAL_MS = 600000UL; // 10 min between readings
+constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 15000;
 
 // --- Power-bank keepalive -------------------------------------------------
 // This cheap bank uses an *average*-current cutoff: it integrates draw over a
@@ -27,12 +27,11 @@ const uint32_t WIFI_CONNECT_TIMEOUT_MS = 15000;
 // deep sleep: the chip stays awake and paces readings with millis() instead.
 // This trades battery life for keeping the bank online 100% without hardware.
 
-HardwareSerial& sdsSerial = Serial1;
-SdsDustSensor sds(sdsSerial);
+SdsDustSensor sds(Serial1);
 
 uint32_t lastMeasure = 0;
 
-void  ensureWiFi();
+void  waitForWiFi();
 void  takeAndSendReading();
 float median(float* arr, int n);
 
@@ -42,8 +41,7 @@ void setup() {
   // Put the sensor into a known state once: query reporting + continuous working
   // period (0) so we own its schedule, then sleep it so the fan stays OFF until
   // a reading. (Wake first — a sleeping sensor silently drops config writes.)
-  sdsSerial.begin(9600, SERIAL_8N1, rxPin, txPin);
-  sds.begin();
+  Serial1.begin(9600, SERIAL_8N1, RX_PIN, TX_PIN);
   sds.wakeup();
   sds.setQueryReportingMode();
   sds.setContinuousWorkingPeriod();
@@ -56,28 +54,26 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.setSleep(false);
-  ensureWiFi();
+  WiFi.begin(ssid, password);
+  waitForWiFi();
 
-  // Take one reading right away, then pace the rest from loop().
-  takeAndSendReading();
+  // Take one reading right away, then pace the rest from loop() on a fixed
+  // cadence (anchored to the start of each reading, so it doesn't drift).
   lastMeasure = millis();
+  takeAndSendReading();
 }
 
 void loop() {
-  ensureWiFi();  // keep the sustained keepalive load alive
-
   if (millis() - lastMeasure >= MEASURE_INTERVAL_MS) {
+    lastMeasure += MEASURE_INTERVAL_MS;
     takeAndSendReading();
-    lastMeasure = millis();
   }
   delay(500);
 }
 
-// Block until associated (or timeout). Reconnect is best-effort; even while
-// reconnecting the radio stays powered, so the keepalive load persists.
-void ensureWiFi() {
-  if (WiFi.status() == WL_CONNECTED) return;
-  WiFi.begin(ssid, password);
+// Block until associated (or timeout). Auto-reconnect does the reconnecting;
+// even while it retries the radio stays powered, so the keepalive load persists.
+void waitForWiFi() {
   uint32_t start = millis();
   while (WiFi.status() != WL_CONNECTED &&
          millis() - start < WIFI_CONNECT_TIMEOUT_MS) {
@@ -93,7 +89,7 @@ void takeAndSendReading() {
   int   good = 0;
   // Take DISCARD_COUNT + SAMPLE_COUNT reads; ignore the first few so a
   // not-quite-settled first reading never enters the median.
-  for (int i = 0; i < DISCARD_COUNT + SAMPLE_COUNT && good < SAMPLE_COUNT; i++) {
+  for (int i = 0; i < DISCARD_COUNT + SAMPLE_COUNT; i++) {
     PmResult pm = sds.queryPm();
     if (pm.isOk() && i >= DISCARD_COUNT) {
       pm25[good] = pm.pm25;
@@ -111,14 +107,17 @@ void takeAndSendReading() {
   float pm25Med = median(pm25, good);
   float pm10Med = median(pm10, good);
 
-  ensureWiFi();
+  waitForWiFi();
   if (WiFi.status() == WL_CONNECTED) {
     HTTPClient http;
     http.begin(serverUrl);
     http.addHeader("Content-Type", "application/json");
-    String payload = "{\"pm25\": " + String(pm25Med, 1) +
-                     ", \"pm10\": " + String(pm10Med, 1) + "}";
-    http.POST(payload);
+    if (postToken[0] != '\0')  // homelab's AIRQUALITY_TOKEN; empty sends none
+      http.addHeader("Authorization", String("Bearer ") + postToken);
+    char payload[48];
+    int  len = snprintf(payload, sizeof(payload), "{\"pm25\": %.1f, \"pm10\": %.1f}",
+                        pm25Med, pm10Med);
+    http.POST((uint8_t*)payload, len);
     http.end();
   }
 }

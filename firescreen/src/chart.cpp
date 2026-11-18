@@ -8,11 +8,6 @@
 #include "render.h"
 #include "timeutil.h"
 
-// Font pointers exported by render.cpp (single owner of the generated tables).
-namespace fonts {
-extern const GFXfont *R18, *R28;
-}
-
 namespace chart {
 namespace {
 
@@ -135,10 +130,14 @@ void draw(GFXcanvas1& c, int16_t x, int16_t y, int16_t w, int16_t h,
   }
 
   // Series: straight segments between neighbors, then clearly visible dots.
+  auto bucketX = [&](uint16_t i) {
+    return static_cast<int16_t>(
+        px + static_cast<int32_t>(i * 2 + 1) * pw / (hist.buckets * 2));
+  };
   int16_t prevX = -1, prevY = -1;
   for (uint16_t i = 0; i < hist.buckets; ++i) {
     if (hist.v[i] < 0) continue;
-    int16_t sx = px + static_cast<int32_t>(i * 2 + 1) * pw / (hist.buckets * 2);
+    int16_t sx = bucketX(i);
     int16_t sy = mapY(hist.v[i]);
     if (prevX >= 0) thickLine(c, prevX, prevY, sx, sy);
     prevX = sx;
@@ -146,8 +145,7 @@ void draw(GFXcanvas1& c, int16_t x, int16_t y, int16_t w, int16_t h,
   }
   for (uint16_t i = 0; i < hist.buckets; ++i) {
     if (hist.v[i] < 0) continue;
-    int16_t sx = px + static_cast<int32_t>(i * 2 + 1) * pw / (hist.buckets * 2);
-    c.fillCircle(sx, mapY(hist.v[i]), 3, INK);
+    c.fillCircle(bucketX(i), mapY(hist.v[i]), 3, INK);
   }
 }
 
