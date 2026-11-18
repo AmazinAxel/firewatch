@@ -27,6 +27,18 @@ namespace {
 RTC_DATA_ATTR uint32_t sRefreshCount = 0;
 RTC_DATA_ATTR bool sRange7d = false;
 
+// Slow sources cached across deep sleep (see SLOW_REFRESH_S). time() keeps
+// counting through deep sleep on the RTC timer, so it serves as the age
+// clock even though it is never set to wall time.
+RTC_DATA_ATTR CurrentWeather sCur;
+RTC_DATA_ATTR DayForecast sDays[2];
+RTC_DATA_ATTR GovAqi sGov;
+RTC_DATA_ATTR time_t sWeatherAt = 0, sGovAt = 0;
+
+bool fresh(bool ok, time_t at) {
+  return ok && time(nullptr) - at < static_cast<time_t>(SLOW_REFRESH_S);
+}
+
 Battery readBattery() {
   Battery b;
   pinMode(PIN_BATT_EN, OUTPUT);
@@ -35,9 +47,9 @@ Battery readBattery() {
   uint32_t mv = 0;
   for (int i = 0; i < 8; ++i) mv += analogReadMilliVolts(PIN_BATT_ADC);
   digitalWrite(PIN_BATT_EN, LOW);
-  b.volts = mv / 8 * 2 / 1000.0f;  // 1:2 divider
-  if (b.volts < 2.0f) return b;    // no battery / divider unpowered
-  float pct = (b.volts - 3.3f) / (4.15f - 3.3f) * 100.0f;
+  float volts = mv / 8 * 2 / 1000.0f;  // 1:2 divider
+  if (volts < 2.0f) return b;          // no battery / divider unpowered
+  float pct = (volts - 3.3f) / (4.15f - 3.3f) * 100.0f;
   b.pct = constrain(static_cast<int>(pct), 0, 100);
   b.ok = true;
   return b;
@@ -51,7 +63,10 @@ void setup() {
   timeutil::setupTz();
 
   buttons::Wake wake = buttons::cause();
+  net::begin();  // associate in the background while the panel initializes
   bool forceFull = wake == buttons::Wake::FullKey;
+  bool forceFetch = wake == buttons::Wake::FullKey ||
+                    wake == buttons::Wake::RefreshKey;
   if (wake == buttons::Wake::RangeKey) sRange7d = !sRange7d;
   if (wake == buttons::Wake::RefreshKey && buttons::refreshKeyHeldLong())
     forceFull = true;
@@ -68,12 +83,30 @@ void setup() {
   if (net::connect()) {
     net::rememberConnection();
     homelab::fetch(sRange7d, d.hist, d.aq, d.now);
-    weather::fetch(d.cur, d.day, d.now);
-    airnow::fetch(d.gov);
+    if (forceFetch || !fresh(sCur.ok, sWeatherAt)) {
+      sCur = {};
+      sDays[0] = sDays[1] = {};
+      weather::fetch(sCur, sDays, d.now);
+      sWeatherAt = time(nullptr);
+    }
+    if (forceFetch || !fresh(sGov.ok, sGovAt)) {
+      sGov = {};
+      airnow::fetch(sGov);
+      sGovAt = time(nullptr);
+    }
   } else {
     Serial.println("wifi: connect failed");
   }
   net::off();  // radio off before the (slow) e-ink update
+
+  // Cached data older than SLOW_REFRESH_S (e.g. after failed wifi) renders
+  // as dashes, same as a failed fetch.
+  if (fresh(sCur.ok, sWeatherAt)) {
+    d.cur = sCur;
+    d.day[0] = sDays[0];
+    d.day[1] = sDays[1];
+  }
+  if (fresh(sGov.ok, sGovAt)) d.gov = sGov;
 
   d.hist.range7d = sRange7d;
   d.batt = readBattery();

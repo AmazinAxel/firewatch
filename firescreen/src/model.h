@@ -69,7 +69,6 @@ struct History {
 
 struct Battery {
   bool ok = false;
-  float volts = 0;
   int pct = 0;
 };
 
