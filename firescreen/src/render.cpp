@@ -62,7 +62,7 @@ void drawWeather(GFXcanvas1& c, const Dashboard& d) {
     textFitted(c, {92, 4, 200, 104}, buf, {fonts::B80, fonts::B64},
                HAlign::Left);
 
-    char t[12];
+    char t[16];
     fmtTemp(t, sizeof(t), w.hiF);
     snprintf(buf, sizeof(buf), "H:%s", t);
     textFitted(c, {300, 16, 96, 36}, buf, {fonts::B28}, HAlign::Left);
@@ -78,10 +78,9 @@ void drawWeather(GFXcanvas1& c, const Dashboard& d) {
     // Visibility: eye stacked over miles, centered on x=535.
     if (w.visMi >= 0) {
       drawIcon(c, ICON_EYE, 521, 24);
-      if (w.visMi < 9.95f)
-        snprintf(buf, sizeof(buf), "%.1fmi", w.visMi);
-      else
-        snprintf(buf, sizeof(buf), "%.0fmi", w.visMi);
+      // Clamp absurd upstream values so they can't print 39-digit numbers.
+      double mi = w.visMi < 999.0f ? w.visMi : 999.0f;
+      snprintf(buf, sizeof(buf), mi < 9.95 ? "%.1fmi" : "%.0fmi", mi);
       textFitted(c, {496, 60, 78, 36}, buf, {fonts::R28}, HAlign::Center);
     }
   } else {
@@ -159,7 +158,7 @@ void drawPmPanel(GFXcanvas1& c, const Dashboard& d) {
 }
 
 void drawStamp(GFXcanvas1& c, const Dashboard& d) {
-  char clock[16] = "-";
+  char clock[24] = "-";
   if (d.now != 0) {
     struct tm tm;
     localtime_r(&d.now, &tm);
