@@ -212,13 +212,11 @@ void textFitted(GFXcanvas1& c, const TextBox& box, const char* s,
   int16_t cx = box.x - bx;
   if (align == HAlign::Center) cx = box.x + (box.w - bw) / 2 - bx;
   if (align == HAlign::Right) cx = box.x + box.w - bw - bx;
-  // Baseline-based vertical centering: center the font's cap band (measured
-  // from "0") rather than the string's own bounds, so strings with and
-  // without descenders ("3mph" vs "H:90") share a baseline in equal boxes.
-  int16_t rx, ry;
-  uint16_t rw, capH;
-  c.getTextBounds("0", 0, 0, &rx, &ry, &rw, &capH);
-  int16_t cy = box.y + (box.h + static_cast<int16_t>(capH)) / 2;
+  // Baseline-based vertical centering: center the font's cap band (the
+  // height of its "0" glyph) rather than the string's own bounds, so strings
+  // with and without descenders ("3mph" vs "H:90") share a baseline.
+  const int16_t capH = chosen->glyph['0' - chosen->first].height;
+  int16_t cy = box.y + (box.h + capH) / 2;
   c.setCursor(cx, cy);
   c.print(buf);
 }
