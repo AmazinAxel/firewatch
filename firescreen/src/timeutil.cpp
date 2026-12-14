@@ -41,7 +41,11 @@ time_t parseHttpDate(const char* s) {
   if (std::sscanf(s, "%*3s, %d %3s %d %d:%d:%d", &d, mon, &y, &hh, &mm, &ss) != 6)
     return 0;
   const char* p = std::strstr(kMonths, mon);
-  if (!p) return 0;
+  // Whole 3-letter names only: "anF" must not match inside "JanFeb".
+  if (!p || std::strlen(mon) != 3 || (p - kMonths) % 3 != 0) return 0;
+  if (d < 1 || d > 31 || hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 ||
+      ss > 60)
+    return 0;
   int m = static_cast<int>(p - kMonths) / 3 + 1;
   return static_cast<time_t>(daysFromCivil(y, m, d)) * 86400 + hh * 3600 +
          mm * 60 + ss;
