@@ -5,6 +5,7 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include "SdsDustSensor.h"
+#include "reading.h"
 #include "secrets.h"
 
 // --- Tuning ---------------------------------------------------------------
@@ -31,9 +32,8 @@ SdsDustSensor sds(Serial1);
 
 uint32_t lastMeasure = 0;
 
-void  waitForWiFi();
-void  takeAndSendReading();
-float median(float* arr, int n);
+void waitForWiFi();
+void takeAndSendReading();
 
 void setup() {
   setCpuFrequencyMhz(80);
@@ -120,19 +120,4 @@ void takeAndSendReading() {
     http.POST((uint8_t*)payload, len);
     http.end();
   }
-}
-
-// Insertion sort + middle value. n is small (<= SAMPLE_COUNT), so this is cheap.
-float median(float* arr, int n) {
-  for (int i = 1; i < n; i++) {
-    float key = arr[i];
-    int j = i - 1;
-    while (j >= 0 && arr[j] > key) {
-      arr[j + 1] = arr[j];
-      j--;
-    }
-    arr[j + 1] = key;
-  }
-  if (n & 1) return arr[n / 2];
-  return (arr[n / 2 - 1] + arr[n / 2]) / 2.0f;
 }
