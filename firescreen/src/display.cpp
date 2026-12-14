@@ -18,9 +18,22 @@ GFXcanvas1 gfx(SCREEN_W, SCREEN_H);
 bool sHasContent = false;
 
 // --- frame persistence -----------------------------------------------------
-// Byte-level RLE: [count 1..255][value]. A dashboard frame is mostly long
-// white runs, compressing 48 KB to a few KB — small enough that daily flash
-// wear is negligible at a 5-minute cadence.
+// Each 100-byte row is XORed with the row above (so repeated rows, vertical
+// strokes and the white background all become 0x00), then coded as tokens:
+//   0x80|n  -> n+1 zero bytes          (n = 0..127)
+//   n       -> n+1 literal bytes follow (n = 0..127)
+// Typical dashboards store as 6-9 KB (the plain [count][value] RLE this
+// replaced took 15-22 KB), i.e. two LittleFS blocks erased per wake
+// instead of four to six. Files start with FRAME_MAGIC; anything else
+// (including the old format) fails to load and forces one full refresh.
+
+constexpr size_t ROW_BYTES = SCREEN_W / 8;
+constexpr uint8_t FRAME_MAGIC[4] = {'F', 'R', 'M', '2'};
+
+// Byte i of the row-delta image.
+inline uint8_t delta(const uint8_t* buf, size_t i) {
+  return i < ROW_BYTES ? buf[i] : buf[i] ^ buf[i - ROW_BYTES];
+}
 
 bool saveFrame(const uint8_t* buf) {
   File f = LittleFS.open("/frame.tmp", "w");
@@ -31,20 +44,30 @@ bool saveFrame(const uint8_t* buf) {
     return false;
   }
   uint8_t out[512];
-  size_t o = 0;
+  memcpy(out, FRAME_MAGIC, sizeof(FRAME_MAGIC));
+  size_t o = sizeof(FRAME_MAGIC);
   bool ok = true;
   size_t i = 0;
   while (i < FRAME_BYTES) {
-    uint8_t v = buf[i];
-    size_t run = 1;
-    while (run < 255 && i + run < FRAME_BYTES && buf[i + run] == v) ++run;
-    out[o++] = static_cast<uint8_t>(run);
-    out[o++] = v;
-    if (o >= sizeof(out) - 2) {
+    size_t j = i;
+    if (delta(buf, i) == 0) {
+      while (j < FRAME_BYTES && j - i < 128 && delta(buf, j) == 0) ++j;
+      out[o++] = static_cast<uint8_t>(0x80 | (j - i - 1));
+    } else {
+      // Literal up to the next run of >= 2 zeros (a lone zero is cheaper
+      // inline than as its own token).
+      while (j < FRAME_BYTES && j - i < 128 &&
+             !(delta(buf, j) == 0 && j + 1 < FRAME_BYTES &&
+               delta(buf, j + 1) == 0))
+        ++j;
+      out[o++] = static_cast<uint8_t>(j - i - 1);
+      for (size_t k = i; k < j; ++k) out[o++] = delta(buf, k);
+    }
+    i = j;
+    if (o > sizeof(out) - 129) {  // room for the next token + 128 literals
       ok &= f.write(out, o) == o;
       o = 0;
     }
-    i += run;
   }
   if (o) ok &= f.write(out, o) == o;
   f.close();
@@ -55,29 +78,34 @@ bool saveFrame(const uint8_t* buf) {
 bool loadFrame(uint8_t* buf) {
   File f = LittleFS.open(FRAME_FILE, "r");
   if (!f) return false;
-  size_t pos = 0;
-  int count = -1;  // pending run length whose value byte is still unread
-  bool ok = true;
   uint8_t chunk[512];
+  bool ok = f.read(chunk, sizeof(FRAME_MAGIC)) ==
+                static_cast<int>(sizeof(FRAME_MAGIC)) &&
+            memcmp(chunk, FRAME_MAGIC, sizeof(FRAME_MAGIC)) == 0;
+  size_t pos = 0;
+  size_t literal = 0;  // literal bytes still to copy from the stream
   int n;
   while (ok && (n = f.read(chunk, sizeof(chunk))) > 0) {
-    for (int i = 0; i < n; ++i) {
-      if (count < 0) {
-        count = chunk[i];
-        continue;
+    for (int i = 0; i < n && ok; ++i) {
+      uint8_t b = chunk[i];
+      if (literal) {
+        ok = pos < FRAME_BYTES;
+        if (ok) buf[pos++] = b;
+        --literal;
+      } else if (b & 0x80) {
+        size_t run = (b & 0x7f) + 1u;
+        ok = pos + run <= FRAME_BYTES;
+        if (ok) memset(buf + pos, 0, run);
+        pos += run;
+      } else {
+        literal = b + 1u;
       }
-      if (pos + count > FRAME_BYTES) {
-        ok = false;
-        break;
-      }
-      memset(buf + pos, chunk[i], count);
-      pos += count;
-      count = -1;
     }
   }
   f.close();
-  // A dangling run length (odd file size) means a truncated/corrupt file.
-  return ok && count < 0 && pos == FRAME_BYTES;
+  if (!ok || literal || pos != FRAME_BYTES) return false;
+  for (size_t i = ROW_BYTES; i < FRAME_BYTES; ++i) buf[i] ^= buf[i - ROW_BYTES];
+  return true;
 }
 
 // Write `buf` into both controller planes so the next partial refresh diffs
