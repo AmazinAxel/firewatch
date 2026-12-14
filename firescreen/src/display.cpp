@@ -24,9 +24,15 @@ bool sHasContent = false;
 
 bool saveFrame(const uint8_t* buf) {
   File f = LittleFS.open("/frame.tmp", "w");
-  if (!f) return false;
+  // On any failure drop the saved frame: a stale one would make the next
+  // partial refresh diff against the wrong image; none forces a full one.
+  if (!f) {
+    LittleFS.remove(FRAME_FILE);
+    return false;
+  }
   uint8_t out[512];
   size_t o = 0;
+  bool ok = true;
   size_t i = 0;
   while (i < FRAME_BYTES) {
     uint8_t v = buf[i];
@@ -35,15 +41,15 @@ bool saveFrame(const uint8_t* buf) {
     out[o++] = static_cast<uint8_t>(run);
     out[o++] = v;
     if (o >= sizeof(out) - 2) {
-      f.write(out, o);
+      ok &= f.write(out, o) == o;
       o = 0;
     }
     i += run;
   }
-  if (o) f.write(out, o);
+  if (o) ok &= f.write(out, o) == o;
   f.close();
   LittleFS.remove(FRAME_FILE);
-  return LittleFS.rename("/frame.tmp", FRAME_FILE);
+  return ok && LittleFS.rename("/frame.tmp", FRAME_FILE);
 }
 
 bool loadFrame(uint8_t* buf) {
