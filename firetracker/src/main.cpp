@@ -85,6 +85,11 @@ void waitForWiFi() {
 }
 
 void takeAndSendReading() {
+  // Auto-reconnect gives up for good after some disconnect reasons in this
+  // core (e.g. AUTH_FAIL while the router reboots); kick it here so posting
+  // resumes without a power cycle. Overlaps the sampling below.
+  if (WiFi.status() != WL_CONNECTED) WiFi.reconnect();
+
   sds.wakeup();                     // fan on — the only time it runs
   delay(WARMUP_MS);                 // let airflow stabilize
 
@@ -102,7 +107,9 @@ void takeAndSendReading() {
     }
   }
 
-  sds.sleep();                      // fan/laser off — this is what saves the sensor
+  // Fan/laser off — this is what saves the sensor. Retry once if the reply
+  // was lost, or the fan could run until the next reading.
+  if (!sds.sleep().isOk()) sds.sleep();
 
   if (good == 0) return;            // no valid readings; try again next interval
 
