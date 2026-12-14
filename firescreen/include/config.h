@@ -89,4 +89,17 @@ constexpr uint16_t CHART_BUCKETS_7D = 52;   // one dot per ~3.2 h
 constexpr uint16_t CHART_MAX_BUCKETS =
     CHART_BUCKETS_24H > CHART_BUCKETS_7D ? CHART_BUCKETS_24H : CHART_BUCKETS_7D;
 
-constexpr bool SHOW_BATTERY = true;  // small % next to the "updated" stamp
+constexpr bool SHOW_BATTERY = true;
+
+// ---------------------------------------------------------------------------
+// Air-quality math
+// ---------------------------------------------------------------------------
+// Divide SDS011 readings by the Wesseling 2019 humidity factor (see aqi.h)
+// using Open-Meteo's hourly RH. The SDS011 has no heater or dryer, so in
+// humid or foggy air it counts water as particles and reads high.
+constexpr bool HUMIDITY_CORRECTION = true;
+// Hours of RH history: 7 days for the 7d chart plus slack for cache age.
+constexpr uint16_t RH_HOURS = 171;
+// With too little data for a NowCast (sensor just started) the newest raw
+// sample is shown instead, but only if it is at most this old.
+constexpr uint32_t SAMPLE_MAX_AGE_S = 30 * 60;  // small % next to the "updated" stamp

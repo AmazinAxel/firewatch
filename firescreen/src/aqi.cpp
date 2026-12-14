@@ -10,12 +10,14 @@ struct Breakpoint {
   int iLow, iHigh;
 };
 
-// EPA breakpoint tables (same values as the homelab webserver page).
+// EPA 2024 PM2.5 table (Good now ends at 9.0, Unhealthy at 125.4, Very
+// Unhealthy at 225.4, Hazardous 301-500 spans 225.5-325.4).
 constexpr Breakpoint kPm25[] = {
-    {0.0f, 12.0f, 0, 50},      {12.1f, 35.4f, 51, 100},
-    {35.5f, 55.4f, 101, 150},  {55.5f, 150.4f, 151, 200},
-    {150.5f, 250.4f, 201, 300}, {250.5f, 500.4f, 301, 500},
+    {0.0f, 9.0f, 0, 50},         {9.1f, 35.4f, 51, 100},
+    {35.5f, 55.4f, 101, 150},    {55.5f, 125.4f, 151, 200},
+    {125.5f, 225.4f, 201, 300},  {225.5f, 325.4f, 301, 500},
 };
+// PM10 is unchanged by the 2024 update.
 constexpr Breakpoint kPm10[] = {
     {0, 54, 0, 50},       {55, 154, 51, 100},
     {155, 254, 101, 150}, {255, 354, 151, 200},
@@ -24,19 +26,25 @@ constexpr Breakpoint kPm10[] = {
 
 template <int N>
 int interpolate(float c, const Breakpoint (&table)[N]) {
+  if (!(c >= 0.0f)) return -1;  // negative or NaN
   for (const auto& bp : table) {
-    if (c >= bp.cLow && c <= bp.cHigh) {
+    if (c <= bp.cHigh) {
       float t = (bp.iHigh - bp.iLow) / (bp.cHigh - bp.cLow);
       return static_cast<int>(std::lround(t * (c - bp.cLow) + bp.iLow));
     }
   }
-  return -1;
+  // Beyond the table: extend the top row's line (EPA leaves AQI > 500
+  // unbounded; AirNow shows these as "Beyond the AQI").
+  const Breakpoint& top = table[N - 1];
+  float t = (top.iHigh - top.iLow) / (top.cHigh - top.cLow);
+  float a = t * (c - top.cLow) + top.iLow;
+  return a < 32767.0f ? static_cast<int>(std::lround(a)) : 32767;
 }
 
 }  // namespace
 
 // EPA truncates before the lookup (pm2.5 to 0.1, pm10 to whole ug/m3), which
-// is what makes the tables gapless: 12.05 reads as 12.0, not a miss between
+// is what makes the tables gapless: 9.05 reads as 9.0, not a miss between
 // rows. The epsilon absorbs float error so 35.4f doesn't truncate to 35.3.
 int fromPm25(float c) {
   return interpolate(std::floor(c * 10.0f + 1e-3f) / 10.0f, kPm25);
@@ -56,6 +64,38 @@ const char* label(int aqi) {
   if (aqi <= 200) return "Unhealthy";
   if (aqi <= 300) return "Very Unhealthy";
   return "Hazardous";
+}
+
+float nowCast(const float* hourly, int count) {
+  if (count > 12) count = 12;
+  auto valid = [&](int i) { return i < count && hourly[i] >= 0.0f; };
+  if (valid(0) + valid(1) + valid(2) < 2) return -1.0f;
+
+  float cMin = 0, cMax = 0;
+  bool any = false;
+  for (int i = 0; i < count; ++i) {
+    if (!valid(i)) continue;
+    if (!any || hourly[i] < cMin) cMin = hourly[i];
+    if (!any || hourly[i] > cMax) cMax = hourly[i];
+    any = true;
+  }
+  float w = cMax > 0.0f ? cMin / cMax : 1.0f;
+  if (w < 0.5f) w = 0.5f;
+
+  float num = 0, den = 0, wi = 1;
+  for (int i = 0; i < count; ++i, wi *= w) {
+    if (!valid(i)) continue;
+    num += wi * hourly[i];
+    den += wi;
+  }
+  return num / den;
+}
+
+float humidityFactor(float rh) {
+  if (!(rh >= 0.0f && rh <= 100.0f)) return 1.0f;
+  if (rh > 95.0f) rh = 95.0f;
+  float cf = 2.81f * std::pow(100.0f - rh, -0.32f);
+  return cf > 1.0f ? cf : 1.0f;
 }
 
 }  // namespace aqi

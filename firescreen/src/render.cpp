@@ -70,19 +70,29 @@ const IconBmp& arrowFor(const IconBmp table[8], int deg) {
   return table[((to + 22) / 45) % 8];
 }
 
+// A missing model value arrives as NaN and prints as a dash.
 void fmtTemp(char* out, size_t n, float f) {
-  snprintf(out, n, "%d%c", static_cast<int>(lroundf(f)), DEG_CH);
+  if (std::isfinite(f))
+    snprintf(out, n, "%d%c", static_cast<int>(lroundf(f)), DEG_CH);
+  else
+    snprintf(out, n, "-");
 }
 
 void fmtWind(char* out, size_t n, float mph) {
-  snprintf(out, n, "%dmph", static_cast<int>(lroundf(mph)));
+  if (std::isfinite(mph))
+    snprintf(out, n, "%dmph", static_cast<int>(lroundf(mph)));
+  else
+    snprintf(out, n, "-");
 }
 
 // AQI is extrapolated past 500 in heavy smoke. Cap the shown number at 999:
 // the boxes are sized for three digits and textFitted would otherwise drop
 // trailing digits, so 1234 would read as "123".
 void fmtAqi(char* out, size_t n, int aqi) {
-  snprintf(out, n, "%d", aqi < 999 ? aqi : 999);
+  if (aqi < 0)
+    snprintf(out, n, "-");
+  else
+    snprintf(out, n, "%d", aqi < 999 ? aqi : 999);
 }
 
 // --- top-left quadrant: current weather + two forecast days ----------------
