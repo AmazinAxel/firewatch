@@ -27,6 +27,37 @@ const GFXfont* B144 = &IosevkaB144;
 }  // namespace fonts
 
 namespace render {
+
+// Same pixels as setFont(f) + setCursor(x, y) + print(s) for a size-1 font
+// on an unrotated canvas, but clears canvas bits directly instead of going
+// through Adafruit's per-pixel virtual writePixel()/drawPixel(). Off-canvas
+// pixels are clipped (Adafruit would wrap to x=0 of the next line; callers
+// never rely on that). Only INK is drawn.
+void drawText(GFXcanvas1& c, const GFXfont* f, int16_t x, int16_t y,
+              const char* s) {
+  uint8_t* fb = c.getBuffer();
+  const int W = c.width(), H = c.height(), stride = (W + 7) / 8;
+  for (; *s; ++s) {
+    const uint8_t ch = static_cast<uint8_t>(*s);
+    if (ch < f->first || ch > f->last) continue;
+    const GFXglyph& g = f->glyph[ch - f->first];
+    const uint8_t* bm = f->bitmap + g.bitmapOffset;
+    const int x0 = x + g.xOffset;
+    uint8_t bits = 0;
+    unsigned bit = 0;
+    for (int yy = 0, py = y + g.yOffset; yy < g.height; ++yy, ++py) {
+      uint8_t* row = (py >= 0 && py < H) ? fb + py * stride : nullptr;
+      for (int xx = 0, px = x0; xx < g.width; ++xx, ++px, ++bit) {
+        if (!(bit & 7)) bits = *bm++;
+        if ((bits & 0x80) && row && px >= 0 && px < W)
+          row[px >> 3] &= static_cast<uint8_t>(~(0x80 >> (px & 7)));
+        bits = static_cast<uint8_t>(bits << 1);
+      }
+    }
+    x = static_cast<int16_t>(x + g.xAdvance);
+  }
+}
+
 namespace {
 
 void drawIcon(GFXcanvas1& c, const IconBmp& ic, int16_t x, int16_t y) {
@@ -214,8 +245,6 @@ void textFitted(GFXcanvas1& c, const TextBox& box, const char* s,
     c.getTextBounds(buf, 0, 0, &bx, &by, &bw, &bh);
   }
 
-  c.setFont(chosen);
-  c.setTextColor(INK);
   int16_t cx = box.x - bx;
   if (align == HAlign::Center) cx = box.x + (box.w - bw) / 2 - bx;
   if (align == HAlign::Right) cx = box.x + box.w - bw - bx;
@@ -224,8 +253,7 @@ void textFitted(GFXcanvas1& c, const TextBox& box, const char* s,
   // with and without descenders ("3mph" vs "H:90") share a baseline.
   const int16_t capH = chosen->glyph['0' - chosen->first].height;
   int16_t cy = box.y + (box.h + capH) / 2;
-  c.setCursor(cx, cy);
-  c.print(buf);
+  drawText(c, chosen, cx, cy, buf);
 }
 
 void draw(GFXcanvas1& c, const Dashboard& d) {
