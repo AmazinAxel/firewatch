@@ -273,6 +273,10 @@ void test_http_date_parse() {
   time_t t = timeutil::parseHttpDate("Sun, 12 Jul 2026 19:03:12 GMT");
   TEST_ASSERT_EQUAL(1783882992, (long)t);
   TEST_ASSERT_EQUAL(0, (long)timeutil::parseHttpDate("garbage"));
+  TEST_ASSERT_EQUAL(0, (long)timeutil::parseHttpDate(
+                           "Sun, 12 anF 2026 19:03:12 GMT"));
+  TEST_ASSERT_EQUAL(0, (long)timeutil::parseHttpDate(
+                           "Sun, 12 Jul 2026 25:03:12 GMT"));
 }
 
 void test_weekday() {
