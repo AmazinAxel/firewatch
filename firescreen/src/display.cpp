@@ -18,56 +18,97 @@ GFXcanvas1 gfx(SCREEN_W, SCREEN_H);
 bool sHasContent = false;
 
 // --- frame persistence -----------------------------------------------------
-// Byte-level RLE: [count 1..255][value]. A dashboard frame is mostly long
-// white runs, compressing 48 KB to a few KB — small enough that daily flash
-// wear is negligible at a 5-minute cadence.
+// Each 100-byte row is XORed with the row above (so repeated rows, vertical
+// strokes and the white background all become 0x00), then coded as tokens:
+//   0x80|n  -> n+1 zero bytes          (n = 0..127)
+//   n       -> n+1 literal bytes follow (n = 0..127)
+// Typical dashboards store as 6-9 KB (the plain [count][value] RLE this
+// replaced took 15-22 KB), i.e. two LittleFS blocks erased per wake
+// instead of four to six. Files start with FRAME_MAGIC; anything else
+// (including the old format) fails to load and forces one full refresh.
+
+constexpr size_t ROW_BYTES = SCREEN_W / 8;
+constexpr uint8_t FRAME_MAGIC[4] = {'F', 'R', 'M', '2'};
+
+// Byte i of the row-delta image.
+inline uint8_t delta(const uint8_t* buf, size_t i) {
+  return i < ROW_BYTES ? buf[i] : buf[i] ^ buf[i - ROW_BYTES];
+}
 
 bool saveFrame(const uint8_t* buf) {
   File f = LittleFS.open("/frame.tmp", "w");
-  if (!f) return false;
+  // On any failure drop the saved frame: a stale one would make the next
+  // partial refresh diff against the wrong image; none forces a full one.
+  if (!f) {
+    LittleFS.remove(FRAME_FILE);
+    return false;
+  }
   uint8_t out[512];
-  size_t o = 0;
+  memcpy(out, FRAME_MAGIC, sizeof(FRAME_MAGIC));
+  size_t o = sizeof(FRAME_MAGIC);
+  bool ok = true;
   size_t i = 0;
   while (i < FRAME_BYTES) {
-    uint8_t v = buf[i];
-    size_t run = 1;
-    while (run < 255 && i + run < FRAME_BYTES && buf[i + run] == v) ++run;
-    out[o++] = static_cast<uint8_t>(run);
-    out[o++] = v;
-    if (o >= sizeof(out) - 2) {
-      f.write(out, o);
+    size_t j = i;
+    if (delta(buf, i) == 0) {
+      while (j < FRAME_BYTES && j - i < 128 && delta(buf, j) == 0) ++j;
+      out[o++] = static_cast<uint8_t>(0x80 | (j - i - 1));
+    } else {
+      // Literal up to the next run of >= 2 zeros (a lone zero is cheaper
+      // inline than as its own token).
+      while (j < FRAME_BYTES && j - i < 128 &&
+             !(delta(buf, j) == 0 && j + 1 < FRAME_BYTES &&
+               delta(buf, j + 1) == 0))
+        ++j;
+      out[o++] = static_cast<uint8_t>(j - i - 1);
+      for (size_t k = i; k < j; ++k) out[o++] = delta(buf, k);
+    }
+    i = j;
+    if (o > sizeof(out) - 129) {  // room for the next token + 128 literals
+      ok &= f.write(out, o) == o;
       o = 0;
     }
-    i += run;
   }
-  if (o) f.write(out, o);
+  if (o) ok &= f.write(out, o) == o;
   f.close();
+  // lfs_rename replaces an existing target atomically, so no remove first:
+  // one metadata commit less, and a power cut leaves the old or new frame.
+  if (ok && LittleFS.rename("/frame.tmp", FRAME_FILE)) return true;
   LittleFS.remove(FRAME_FILE);
-  return LittleFS.rename("/frame.tmp", FRAME_FILE);
+  return false;
 }
 
 bool loadFrame(uint8_t* buf) {
   File f = LittleFS.open(FRAME_FILE, "r");
   if (!f) return false;
-  size_t pos = 0;
   uint8_t chunk[512];
+  bool ok = f.read(chunk, sizeof(FRAME_MAGIC)) ==
+                static_cast<int>(sizeof(FRAME_MAGIC)) &&
+            memcmp(chunk, FRAME_MAGIC, sizeof(FRAME_MAGIC)) == 0;
+  size_t pos = 0;
+  size_t literal = 0;  // literal bytes still to copy from the stream
   int n;
-  while ((n = f.read(chunk, sizeof(chunk))) > 0) {
-    for (int i = 0; i + 1 < n; i += 2) {
-      size_t run = chunk[i];
-      if (pos + run > FRAME_BYTES) {
-        f.close();
-        return false;
+  while (ok && (n = f.read(chunk, sizeof(chunk))) > 0) {
+    for (int i = 0; i < n && ok; ++i) {
+      uint8_t b = chunk[i];
+      if (literal) {
+        ok = pos < FRAME_BYTES;
+        if (ok) buf[pos++] = b;
+        --literal;
+      } else if (b & 0x80) {
+        size_t run = (b & 0x7f) + 1u;
+        ok = pos + run <= FRAME_BYTES;
+        if (ok) memset(buf + pos, 0, run);
+        pos += run;
+      } else {
+        literal = b + 1u;
       }
-      memset(buf + pos, chunk[i + 1], run);
-      pos += run;
-    }
-    if (n % 2) {  // run length split across chunks — rewind one byte
-      f.seek(f.position() - 1);
     }
   }
   f.close();
-  return pos == FRAME_BYTES;
+  if (!ok || literal || pos != FRAME_BYTES) return false;
+  for (size_t i = ROW_BYTES; i < FRAME_BYTES; ++i) buf[i] ^= buf[i - ROW_BYTES];
+  return true;
 }
 
 // Write `buf` into both controller planes so the next partial refresh diffs
@@ -101,26 +142,31 @@ GFXcanvas1& canvas() { return gfx; }
 
 bool hasContent() { return sHasContent; }
 
-// The controller copies NEW->OLD during a refresh, so after refreshing we
-// rewrite the image to NEW (the driver's own display() does the same) to
-// keep both planes equal to what is on the glass.
+// After a refresh the controller copies NEW->OLD itself (N2OCP, set by
+// GxEPD2's init), so OLD always matches the glass. NEW is never rewritten
+// after a refresh: every refresh below is preceded by writing the full frame
+// to NEW (begin() for the spinner, push() for itself), and hibernate() loses
+// both planes anyway. GxEPD2_750_T7::writeImageAgain is empty for the same
+// reason.
 
 void showSpinner() {
   if (!sHasContent) return;
-  int16_t bx = CROSS_X - SPINNER_BOX / 2;
-  int16_t by = CROSS_Y - SPINNER_BOX / 2;
   render::drawSpinnerBox(gfx);
-  epd.writeImagePart(gfx.getBuffer(), bx, by, SCREEN_W, SCREEN_H, bx, by,
-                     SPINNER_BOX, SPINNER_BOX);
-  epd.refresh(bx, by, SPINNER_BOX, SPINNER_BOX);
-  epd.writeImagePart(gfx.getBuffer(), bx, by, SCREEN_W, SCREEN_H, bx, by,
-                     SPINNER_BOX, SPINNER_BOX);
+  // GxEPD2 rounds the window's x down to a byte boundary but does not round
+  // x+w up, so widen the window to whole bytes ourselves; otherwise the
+  // box's rightmost columns (616..617) never reach the panel.
+  constexpr int16_t bx = CROSS_X - SPINNER_BOX / 2;
+  constexpr int16_t by = CROSS_Y - SPINNER_BOX / 2;
+  constexpr int16_t wx = bx & ~7;
+  constexpr int16_t ww = ((bx + SPINNER_BOX + 7) & ~7) - wx;
+  epd.writeImagePart(gfx.getBuffer(), wx, by, SCREEN_W, SCREEN_H, wx, by, ww,
+                     SPINNER_BOX);
+  epd.refresh(wx, by, ww, SPINNER_BOX);
 }
 
 void push(bool full) {
   epd.writeImage(gfx.getBuffer(), 0, 0, SCREEN_W, SCREEN_H);
   epd.refresh(!full /*partial_update_mode*/);
-  epd.writeImage(gfx.getBuffer(), 0, 0, SCREEN_W, SCREEN_H);
   sHasContent = true;
 }
 

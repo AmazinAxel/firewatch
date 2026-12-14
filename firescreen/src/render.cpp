@@ -27,6 +27,37 @@ const GFXfont* B144 = &IosevkaB144;
 }  // namespace fonts
 
 namespace render {
+
+// Same pixels as setFont(f) + setCursor(x, y) + print(s) for a size-1 font
+// on an unrotated canvas, but clears canvas bits directly instead of going
+// through Adafruit's per-pixel virtual writePixel()/drawPixel(). Off-canvas
+// pixels are clipped (Adafruit would wrap to x=0 of the next line; callers
+// never rely on that). Only INK is drawn.
+void drawText(GFXcanvas1& c, const GFXfont* f, int16_t x, int16_t y,
+              const char* s) {
+  uint8_t* fb = c.getBuffer();
+  const int W = c.width(), H = c.height(), stride = (W + 7) / 8;
+  for (; *s; ++s) {
+    const uint8_t ch = static_cast<uint8_t>(*s);
+    if (ch < f->first || ch > f->last) continue;
+    const GFXglyph& g = f->glyph[ch - f->first];
+    const uint8_t* bm = f->bitmap + g.bitmapOffset;
+    const int x0 = x + g.xOffset;
+    uint8_t bits = 0;
+    unsigned bit = 0;
+    for (int yy = 0, py = y + g.yOffset; yy < g.height; ++yy, ++py) {
+      uint8_t* row = (py >= 0 && py < H) ? fb + py * stride : nullptr;
+      for (int xx = 0, px = x0; xx < g.width; ++xx, ++px, ++bit) {
+        if (!(bit & 7)) bits = *bm++;
+        if ((bits & 0x80) && row && px >= 0 && px < W)
+          row[px >> 3] &= static_cast<uint8_t>(~(0x80 >> (px & 7)));
+        bits = static_cast<uint8_t>(bits << 1);
+      }
+    }
+    x = static_cast<int16_t>(x + g.xAdvance);
+  }
+}
+
 namespace {
 
 void drawIcon(GFXcanvas1& c, const IconBmp& ic, int16_t x, int16_t y) {
@@ -47,6 +78,13 @@ void fmtWind(char* out, size_t n, float mph) {
   snprintf(out, n, "%dmph", static_cast<int>(lroundf(mph)));
 }
 
+// AQI is extrapolated past 500 in heavy smoke. Cap the shown number at 999:
+// the boxes are sized for three digits and textFitted would otherwise drop
+// trailing digits, so 1234 would read as "123".
+void fmtAqi(char* out, size_t n, int aqi) {
+  snprintf(out, n, "%d", aqi < 999 ? aqi : 999);
+}
+
 // --- top-left quadrant: current weather + two forecast days ----------------
 
 void drawWeather(GFXcanvas1& c, const Dashboard& d) {
@@ -62,7 +100,7 @@ void drawWeather(GFXcanvas1& c, const Dashboard& d) {
     textFitted(c, {92, 4, 200, 104}, buf, {fonts::B80, fonts::B64},
                HAlign::Left);
 
-    char t[12];
+    char t[16];
     fmtTemp(t, sizeof(t), w.hiF);
     snprintf(buf, sizeof(buf), "H:%s", t);
     textFitted(c, {300, 16, 96, 36}, buf, {fonts::B28}, HAlign::Left);
@@ -78,10 +116,9 @@ void drawWeather(GFXcanvas1& c, const Dashboard& d) {
     // Visibility: eye stacked over miles, centered on x=535.
     if (w.visMi >= 0) {
       drawIcon(c, ICON_EYE, 521, 24);
-      if (w.visMi < 9.95f)
-        snprintf(buf, sizeof(buf), "%.1fmi", w.visMi);
-      else
-        snprintf(buf, sizeof(buf), "%.0fmi", w.visMi);
+      // Clamp absurd upstream values so they can't print 39-digit numbers.
+      double mi = w.visMi < 999.0f ? w.visMi : 999.0f;
+      snprintf(buf, sizeof(buf), mi < 9.95 ? "%.1fmi" : "%.0fmi", mi);
       textFitted(c, {496, 60, 78, 36}, buf, {fonts::R28}, HAlign::Center);
     }
   } else {
@@ -111,7 +148,7 @@ void drawWeather(GFXcanvas1& c, const Dashboard& d) {
     fmtWind(buf, sizeof(buf), f.windMph);
     textFitted(c, {416, ty, 80, 34}, buf, {fonts::R28}, HAlign::Left);
     if (f.aqiMax >= 0) {
-      snprintf(buf, sizeof(buf), "%d", f.aqiMax);
+      fmtAqi(buf, sizeof(buf), f.aqiMax);
       textFitted(c, {500, ty, 42, 34}, buf, {fonts::B28}, HAlign::Right);
       // Box tuned so the R18 label shares the value's baseline (ty+27).
       textFitted(c, {548, static_cast<int16_t>(ty + 8), 28, 26}, "aqi",
@@ -125,7 +162,7 @@ void drawWeather(GFXcanvas1& c, const Dashboard& d) {
 void drawAqiPanel(GFXcanvas1& c, const Dashboard& d) {
   char buf[16];
   if (d.aq.ok)
-    snprintf(buf, sizeof(buf), "%d", d.aq.aqi);
+    fmtAqi(buf, sizeof(buf), d.aq.aqi);
   else
     strcpy(buf, "-");
   textFitted(c, {596, 4, 198, 160}, buf, {fonts::B144, fonts::B112},
@@ -148,7 +185,7 @@ void drawPmPanel(GFXcanvas1& c, const Dashboard& d) {
   for (int i = 0; i < 3; ++i) {
     int16_t y = static_cast<int16_t>(260 + i * 60);
     if (rows[i].ok)
-      snprintf(buf, sizeof(buf), "%d", rows[i].value);
+      fmtAqi(buf, sizeof(buf), rows[i].value);
     else
       strcpy(buf, "-");
     textFitted(c, {598, y, 100, 50}, buf, {fonts::B44, fonts::B36},
@@ -159,7 +196,7 @@ void drawPmPanel(GFXcanvas1& c, const Dashboard& d) {
 }
 
 void drawStamp(GFXcanvas1& c, const Dashboard& d) {
-  char clock[16] = "-";
+  char clock[24] = "-";
   if (d.now != 0) {
     struct tm tm;
     localtime_r(&d.now, &tm);
@@ -208,20 +245,15 @@ void textFitted(GFXcanvas1& c, const TextBox& box, const char* s,
     c.getTextBounds(buf, 0, 0, &bx, &by, &bw, &bh);
   }
 
-  c.setFont(chosen);
-  c.setTextColor(INK);
   int16_t cx = box.x - bx;
   if (align == HAlign::Center) cx = box.x + (box.w - bw) / 2 - bx;
   if (align == HAlign::Right) cx = box.x + box.w - bw - bx;
-  // Baseline-based vertical centering: center the font's cap band (measured
-  // from "0") rather than the string's own bounds, so strings with and
-  // without descenders ("3mph" vs "H:90") share a baseline in equal boxes.
-  int16_t rx, ry;
-  uint16_t rw, capH;
-  c.getTextBounds("0", 0, 0, &rx, &ry, &rw, &capH);
-  int16_t cy = box.y + (box.h + static_cast<int16_t>(capH)) / 2;
-  c.setCursor(cx, cy);
-  c.print(buf);
+  // Baseline-based vertical centering: center the font's cap band (the
+  // height of its "0" glyph) rather than the string's own bounds, so strings
+  // with and without descenders ("3mph" vs "H:90") share a baseline.
+  const int16_t capH = chosen->glyph['0' - chosen->first].height;
+  int16_t cy = box.y + (box.h + capH) / 2;
+  drawText(c, chosen, cx, cy, buf);
 }
 
 void draw(GFXcanvas1& c, const Dashboard& d) {
