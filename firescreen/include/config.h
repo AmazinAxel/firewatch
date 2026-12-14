@@ -37,6 +37,8 @@ constexpr uint32_t MIN_SLEEP_S = 60;
 // Weather/AirNow update hourly upstream, so they are cached across deep
 // sleep and refetched at this cadence (or on a refresh/full key press).
 constexpr uint32_t SLOW_REFRESH_S = 30 * 60;
+// After a failed weather/AirNow fetch, wait this long before trying again.
+constexpr uint32_t RETRY_AFTER_FAIL_S = 20 * 60;
 constexpr uint32_t PARTIAL_PER_FULL = 5;         // every Nth refresh is a full one
 constexpr uint32_t KEY_HOLD_FULL_MS = 800;       // hold refresh key this long = full
 // Boot window to enter USB test mode. Long enough for the host to

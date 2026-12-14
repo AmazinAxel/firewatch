@@ -15,6 +15,7 @@ namespace homelab {
 namespace {
 
 constexpr size_t MAX_BODY = 256 * 1024;  // 7d is ~50 KB; hard safety cap
+constexpr int64_t kMaxTsMs = PmStreamParser::kMaxTsMs;
 
 // Heap scratch for one fetch: the parser's accumulators and the read
 // buffer, kept off the loop task's stack.
@@ -52,7 +53,8 @@ int64_t lastTimestampMs(const char* body, size_t len) {
   for (const char* p = body + len; p > body; --p) {
     if (strncmp(p, "\"timestamp\"", 11) == 0) {
       const char* colon = strchr(p, ':');
-      return colon ? strtoll(colon + 1, nullptr, 10) : 0;
+      int64_t ts = colon ? strtoll(colon + 1, nullptr, 10) : 0;
+      return ts > 0 && ts < kMaxTsMs ? ts : 0;
     }
   }
   return 0;
@@ -90,6 +92,12 @@ void fetch(bool range7d, const RhSeries* rh, History& hist, AirQuality& aq,
   time_t headerNow = 0;
   if (http.hasHeader("Date"))
     headerNow = timeutil::parseHttpDate(http.header("Date").c_str());
+  aq.serverT = headerNow;
+  aq.serverMs = millis();
+  // The range ends "now": the homelab's own clock, else a clock this wake
+  // already read (the weather's Date header). Only with neither does it end
+  // at the newest sample, and then staleness can't be judged.
+  const time_t clockNow = headerNow ? headerNow : nowOut;
 
   int size = http.getSize();
   size_t limit = size > 0 && static_cast<size_t>(size) <= MAX_BODY
@@ -114,10 +122,10 @@ void fetch(bool range7d, const RhSeries* rh, History& hist, AirQuality& aq,
     parser->begin(endMs - spanMs, endMs, hist.buckets);
   };
 
-  if (headerNow) {
+  if (clockNow) {
     // Range known up front: parse straight off the wire, no body buffer.
     // +1 s: the Date header has whole seconds, a sample can carry ms past it.
-    beginRange((static_cast<int64_t>(headerNow) + 1) * 1000);
+    beginRange((static_cast<int64_t>(clockNow) + 1) * 1000);
     readBody(http, limit, work->chunk,
              [&](const char* p, size_t n) { parser->feed(p, n); });
     http.end();
@@ -165,7 +173,8 @@ void fetch(bool range7d, const RhSeries* rh, History& hist, AirQuality& aq,
     aq.pm25Aqi = aqi::fromPm25(n25);
     aq.pm10Aqi = aqi::fromPm10(n10);
     aq.nowCast = true;
-  } else if (endMs - s.tsMs <= static_cast<int64_t>(SAMPLE_MAX_AGE_S) * 1000) {
+  } else if (s.tsMs > 0 &&
+             endMs - s.tsMs <= static_cast<int64_t>(SAMPLE_MAX_AGE_S) * 1000) {
     aq.pm25Aqi = aqi::fromPm25(static_cast<float>(s.pm25));
     aq.pm10Aqi = aqi::fromPm10(static_cast<float>(s.pm10));
   } else {

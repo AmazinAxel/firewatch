@@ -55,6 +55,7 @@ void PmStreamParser::finishObject() {
   s.pm10 = std::strtod(v10, nullptr);
   s.tsMs = std::strtoll(vts, nullptr, 10);
   if (!(s.pm25 >= 0) || !(s.pm10 >= 0)) return;  // negative or NaN
+  if (s.tsMs <= 0 || s.tsMs >= kMaxTsMs) return;
 
   if (rh_) {
     float cf = aqi::humidityFactor(rhAt(*rh_, s.tsMs / 1000));

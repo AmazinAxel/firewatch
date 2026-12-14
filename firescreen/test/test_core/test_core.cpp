@@ -57,6 +57,8 @@ void test_aqi_pm10_breakpoints() {
 void test_aqi_between_table_rows() {
   TEST_ASSERT_EQUAL(50, aqi::fromPm25(9.05f));
   TEST_ASSERT_EQUAL(50, aqi::fromPm10(54.5f));
+  TEST_ASSERT_EQUAL(50, aqi::fromPm10(54.9995f));  // truncates, not rounds
+  TEST_ASSERT_EQUAL(300, aqi::fromPm25(225.4f));   // 225.39999f in float
 }
 
 void test_aqi_sample_takes_max() {
@@ -207,6 +209,11 @@ void test_parser_drops_bad_samples() {
   p.feed(longObj.data(), longObj.size());
   const char* neg = R"({"pm25":-3,"pm10":1,"timestamp":6})";
   p.feed(neg, strlen(neg));
+  const char* badTs =
+      R"({"pm25":1,"pm10":1,"timestamp":0})"
+      R"({"pm25":1,"pm10":1,"timestamp":-5})"
+      R"({"pm25":1,"pm10":1,"timestamp":99999999999999999999})";
+  p.feed(badTs, strlen(badTs));
   TEST_ASSERT_EQUAL(0, p.sampleCount());
   // Zero-width range: no division by zero.
   PmStreamParser q;

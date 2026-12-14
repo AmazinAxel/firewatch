@@ -20,6 +20,9 @@
 class PmStreamParser {
  public:
   static constexpr int kHours = 12;  // NowCast window
+  // Timestamps outside (0, 2^50 ms) (year ~37,600) are malformed: dropped,
+  // which also keeps all the int64 range math far from overflow.
+  static constexpr int64_t kMaxTsMs = int64_t{1} << 50;
 
   struct Sample {
     double pm25 = 0, pm10 = 0;  // humidity-corrected ug/m3
