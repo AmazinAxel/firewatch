@@ -52,6 +52,8 @@ struct AirQuality {
   int pm10Aqi = 0;
   bool nowCast = false;  // false = fallback to a fresh single sample
   time_t sampleT = 0;    // newest sensor sample, homelab server clock
+  time_t serverT = 0;    // homelab's Date header (same clock); 0 = none
+  uint32_t serverMs = 0; // millis() when serverT was read
 };
 
 struct GovAqi {  // AirNow observation for the configured ZIP
@@ -79,9 +81,8 @@ struct RhSeries {
 };
 
 // RH at epoch second t from the nearest hourly value; -1 when unknown. A
-// time up to two hours past the series end uses the last value (the
-// series is refetched every SLOW_REFRESH_S, so the newest samples run past
-// it).
+// time up to 2.5 hours past the last value still uses it (the series is
+// refetched every SLOW_REFRESH_S, so the newest samples run past it).
 inline float rhAt(const RhSeries& s, int64_t t) {
   if (s.count == 0 || t < static_cast<int64_t>(s.startT) - 1800) return -1;
   int64_t i = (t - static_cast<int64_t>(s.startT) + 1800) / 3600;

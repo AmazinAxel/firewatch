@@ -35,6 +35,7 @@ RTC_DATA_ATTR DayForecast sDays[2];
 RTC_DATA_ATTR GovAqi sGov;
 RTC_DATA_ATTR RhSeries sRh;  // hourly humidity for the AQI correction
 RTC_DATA_ATTR time_t sWeatherAt = 0, sGovAt = 0;
+RTC_DATA_ATTR time_t sWeatherTried = 0, sGovTried = 0;
 
 bool fresh(bool ok, time_t at) {
   return ok && time(nullptr) - at < static_cast<time_t>(SLOW_REFRESH_S);
@@ -59,21 +60,32 @@ Battery readBattery() {
 // Seconds from wake to the next wake. The sensor posts every
 // REFRESH_INTERVAL_S, so wake SENSOR_POST_LAG_S after its next expected
 // post: every wake then shows a new reading, and none is spent on the same
-// one twice. `fetchMs` is how long after waking `d.now` was read. Without a
-// sample time (or a clock) fall back to a plain interval.
-uint32_t nextWakeS(const Dashboard& d, uint32_t fetchMs) {
-  if (d.now == 0 || d.aq.sampleT == 0) return REFRESH_INTERVAL_S;
-  int64_t now = static_cast<int64_t>(d.now);
-  int64_t next = static_cast<int64_t>(d.aq.sampleT) + SENSOR_POST_LAG_S;
+// one twice. Both times come from the homelab's clock (its Date header and
+// the sample's timestamp), so a skewed clock elsewhere can't shift the
+// phase. Without both, fall back to a plain interval.
+uint32_t nextWakeS(const AirQuality& aq, uint32_t wakeStartMs) {
+  if (aq.serverT == 0 || aq.sampleT == 0 || aq.sampleT > aq.serverT + 60)
+    return REFRESH_INTERVAL_S;
+  int64_t now = static_cast<int64_t>(aq.serverT);
+  int64_t next = static_cast<int64_t>(aq.sampleT) + SENSOR_POST_LAG_S;
   if (next <= now + MIN_SLEEP_S) {
     int64_t steps = (now + MIN_SLEEP_S - next) / REFRESH_INTERVAL_S + 1;
     next += steps * REFRESH_INTERVAL_S;
   }
-  int64_t s = next - now + static_cast<int64_t>(fetchMs / 1000);
+  int64_t s = next - now + (aq.serverMs - wakeStartMs) / 1000;
   // A sensor that stopped posting must not stretch the sleep: cap it.
   return static_cast<uint32_t>(s < REFRESH_INTERVAL_S + SENSOR_POST_LAG_S
                                    ? s
                                    : REFRESH_INTERVAL_S + SENSOR_POST_LAG_S);
+}
+
+// A slow source is refetched when its cache is stale, but after a failed
+// attempt not again for RETRY_AFTER_FAIL_S, so an outage doesn't cost
+// several TLS timeouts on every wake.
+bool due(bool ok, time_t at, time_t triedAt) {
+  return !fresh(ok, at) &&
+         (triedAt == 0 ||
+          time(nullptr) - triedAt >= static_cast<time_t>(RETRY_AFTER_FAIL_S));
 }
 
 }  // namespace
@@ -109,7 +121,8 @@ void setup() {
     net::rememberConnection();
     // Weather first: it carries the humidity the AQI correction needs.
     // Fetch into temporaries so a failed (forced) refetch keeps the cache.
-    if (forceFetch || !fresh(sCur.ok, sWeatherAt)) {
+    if (forceFetch || due(sCur.ok, sWeatherAt, sWeatherTried)) {
+      sWeatherTried = time(nullptr);
       CurrentWeather cur;
       DayForecast days[2];
       weather::fetch(cur, days, sRh, d.now);
@@ -121,7 +134,8 @@ void setup() {
       }
     }
     homelab::fetch(sRange7d, &sRh, d.hist, d.aq, d.now);
-    if (forceFetch || !fresh(sGov.ok, sGovAt)) {
+    if (forceFetch || due(sGov.ok, sGovAt, sGovTried)) {
+      sGovTried = time(nullptr);
       GovAqi gov;
       airnow::fetch(gov);
       if (gov.ok) {
@@ -133,7 +147,6 @@ void setup() {
     Serial.println("wifi: connect failed");
   }
   net::off();  // radio off before the (slow) e-ink update
-  uint32_t fetchedAtMs = millis();
 
   // Cached data older than SLOW_REFRESH_S (e.g. after failed wifi) renders
   // as dashes, same as a failed fetch.
@@ -161,7 +174,7 @@ void setup() {
 
   uint64_t elapsedUs = static_cast<uint64_t>(millis() - wakeStart) * 1000;
   uint64_t intervalUs =
-      static_cast<uint64_t>(nextWakeS(d, fetchedAtMs - wakeStart)) * 1000000;
+      static_cast<uint64_t>(nextWakeS(d.aq, wakeStart)) * 1000000;
   uint64_t sleepUs =
       elapsedUs < intervalUs ? intervalUs - elapsedUs : 60 * 1000000ULL;
   Serial.printf("cycle %u (%s) took %ums; sleeping %llus\n",
