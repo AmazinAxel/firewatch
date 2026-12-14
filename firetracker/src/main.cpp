@@ -64,11 +64,12 @@ void setup() {
 }
 
 void loop() {
-  if (millis() - lastMeasure >= MEASURE_INTERVAL_MS) {
-    lastMeasure += MEASURE_INTERVAL_MS;
-    takeAndSendReading();
-  }
-  delay(500);
+  // Block until the next reading is due: one task wakeup per interval instead
+  // of a 500 ms poll. The radio keepalive runs in the Wi-Fi task regardless.
+  uint32_t elapsed = millis() - lastMeasure;
+  if (elapsed < MEASURE_INTERVAL_MS) delay(MEASURE_INTERVAL_MS - elapsed);
+  lastMeasure += MEASURE_INTERVAL_MS;
+  takeAndSendReading();
 }
 
 // Block until associated (or timeout). Auto-reconnect does the reconnecting;
