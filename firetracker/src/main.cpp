@@ -12,11 +12,13 @@
 constexpr int      RX_PIN = 5;     // SDS011 TXD -> ESP32 RX
 constexpr int      TX_PIN = 4;     // SDS011 RXD -> ESP32 TX
 // Nova specs ~30s for the fan to fully exchange the chamber air; sampling then
-// runs through the stable tail (~44s total fan-on per cycle).
+// runs through the stable tail. Every sensor command blocks 500 ms inside the
+// SDS library (SdsDustSensor::write), so reads land 1.5 s apart and the fan
+// runs ~52 s per cycle (0.5 wakeup + 30 warm-up + 14 x 1.5 reads).
 constexpr uint32_t WARMUP_MS = 30000;  // fan spin-up before we trust a reading
 constexpr int      DISCARD_COUNT = 2;  // toss the first reads after warm-up
 constexpr int      SAMPLE_COUNT = 12;  // readings to median-average per cycle
-constexpr uint32_t SAMPLE_GAP_MS = 1000;
+constexpr uint32_t SAMPLE_GAP_MS = 1000; // + the library's 500 ms per query
 constexpr uint32_t MEASURE_INTERVAL_MS = 600000UL; // 10 min between readings
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 15000;
 
