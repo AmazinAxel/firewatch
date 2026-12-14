@@ -50,24 +50,28 @@ bool loadFrame(uint8_t* buf) {
   File f = LittleFS.open(FRAME_FILE, "r");
   if (!f) return false;
   size_t pos = 0;
+  int count = -1;  // pending run length whose value byte is still unread
+  bool ok = true;
   uint8_t chunk[512];
   int n;
-  while ((n = f.read(chunk, sizeof(chunk))) > 0) {
-    for (int i = 0; i + 1 < n; i += 2) {
-      size_t run = chunk[i];
-      if (pos + run > FRAME_BYTES) {
-        f.close();
-        return false;
+  while (ok && (n = f.read(chunk, sizeof(chunk))) > 0) {
+    for (int i = 0; i < n; ++i) {
+      if (count < 0) {
+        count = chunk[i];
+        continue;
       }
-      memset(buf + pos, chunk[i + 1], run);
-      pos += run;
-    }
-    if (n % 2) {  // run length split across chunks — rewind one byte
-      f.seek(f.position() - 1);
+      if (pos + count > FRAME_BYTES) {
+        ok = false;
+        break;
+      }
+      memset(buf + pos, chunk[i], count);
+      pos += count;
+      count = -1;
     }
   }
   f.close();
-  return pos == FRAME_BYTES;
+  // A dangling run length (odd file size) means a truncated/corrupt file.
+  return ok && count < 0 && pos == FRAME_BYTES;
 }
 
 // Write `buf` into both controller planes so the next partial refresh diffs
