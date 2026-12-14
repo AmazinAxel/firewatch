@@ -2,13 +2,12 @@
 //
 // Lifecycle: the device lives in deep sleep and wakes every
 // REFRESH_INTERVAL_S (or on a button), shows a spinner at the cross
-// intersection, fetches homelab AQI + Open-Meteo + AirNow, renders, updates
+// intersection, fetches Open-Meteo + homelab AQI + AirNow, renders, updates
 // the e-ink (fast partial refresh; full every PARTIAL_PER_FULL cycles) and
 // goes back to sleep with WiFi and the panel powered down. Every data
 // source is optional per cycle — failures render as dashes.
 
 #include <Arduino.h>
-#include <esp_adc_cal.h>
 
 #include "airnow.h"
 #include "buttons.h"
@@ -33,6 +32,7 @@ RTC_DATA_ATTR bool sRange7d = false;
 RTC_DATA_ATTR CurrentWeather sCur;
 RTC_DATA_ATTR DayForecast sDays[2];
 RTC_DATA_ATTR GovAqi sGov;
+RTC_DATA_ATTR RhSeries sRh;  // hourly humidity for the AQI correction
 RTC_DATA_ATTR time_t sWeatherAt = 0, sGovAt = 0;
 
 bool fresh(bool ok, time_t at) {
@@ -82,17 +82,27 @@ void setup() {
   Dashboard d;
   if (net::connect()) {
     net::rememberConnection();
-    homelab::fetch(sRange7d, d.hist, d.aq, d.now);
+    // Weather first: it carries the humidity the AQI correction needs.
+    // Fetch into temporaries so a failed (forced) refetch keeps the cache.
     if (forceFetch || !fresh(sCur.ok, sWeatherAt)) {
-      sCur = {};
-      sDays[0] = sDays[1] = {};
-      weather::fetch(sCur, sDays, d.now);
-      sWeatherAt = time(nullptr);
+      CurrentWeather cur;
+      DayForecast days[2];
+      weather::fetch(cur, days, sRh, d.now);
+      if (cur.ok) {
+        sCur = cur;
+        sDays[0] = days[0];
+        sDays[1] = days[1];
+        sWeatherAt = time(nullptr);
+      }
     }
+    homelab::fetch(sRange7d, &sRh, d.hist, d.aq, d.now);
     if (forceFetch || !fresh(sGov.ok, sGovAt)) {
-      sGov = {};
-      airnow::fetch(sGov);
-      sGovAt = time(nullptr);
+      GovAqi gov;
+      airnow::fetch(gov);
+      if (gov.ok) {
+        sGov = gov;
+        sGovAt = time(nullptr);
+      }
     }
   } else {
     Serial.println("wifi: connect failed");
