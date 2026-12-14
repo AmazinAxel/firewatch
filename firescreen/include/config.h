@@ -28,7 +28,12 @@ constexpr int PIN_BATT_EN = 6;   // must be driven HIGH to power the divider
 // ---------------------------------------------------------------------------
 // Behavior
 // ---------------------------------------------------------------------------
-constexpr uint32_t REFRESH_INTERVAL_S = 5 * 60;  // wake + redraw cadence
+// Wake + redraw cadence. Matches firetracker's 10-minute reading cadence;
+// wakes are aligned to land SENSOR_POST_LAG_S after each new reading.
+constexpr uint32_t REFRESH_INTERVAL_S = 10 * 60;
+// Wake this long after the next expected reading (covers WiFi/HTTP jitter).
+constexpr uint32_t SENSOR_POST_LAG_S = 90;
+constexpr uint32_t MIN_SLEEP_S = 60;
 // Weather/AirNow update hourly upstream, so they are cached across deep
 // sleep and refetched at this cadence (or on a refresh/full key press).
 constexpr uint32_t SLOW_REFRESH_S = 30 * 60;

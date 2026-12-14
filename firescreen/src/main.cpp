@@ -1,8 +1,9 @@
 // Firescreen — weather + air-quality dashboard for the TRMNL OG DIY Kit.
 //
-// Lifecycle: the device lives in deep sleep and wakes every
-// REFRESH_INTERVAL_S (or on a button), shows a spinner at the cross
-// intersection, fetches Open-Meteo + homelab AQI + AirNow, renders, updates
+// Lifecycle: the device lives in deep sleep and wakes shortly after each
+// new sensor reading (every REFRESH_INTERVAL_S) or on a button (which also
+// shows a spinner at the cross intersection), fetches Open-Meteo + homelab
+// AQI + AirNow, renders, updates
 // the e-ink (fast partial refresh; full every PARTIAL_PER_FULL cycles) and
 // goes back to sleep with WiFi and the panel powered down. Every data
 // source is optional per cycle — failures render as dashes.
@@ -55,6 +56,26 @@ Battery readBattery() {
   return b;
 }
 
+// Seconds from wake to the next wake. The sensor posts every
+// REFRESH_INTERVAL_S, so wake SENSOR_POST_LAG_S after its next expected
+// post: every wake then shows a new reading, and none is spent on the same
+// one twice. `fetchMs` is how long after waking `d.now` was read. Without a
+// sample time (or a clock) fall back to a plain interval.
+uint32_t nextWakeS(const Dashboard& d, uint32_t fetchMs) {
+  if (d.now == 0 || d.aq.sampleT == 0) return REFRESH_INTERVAL_S;
+  int64_t now = static_cast<int64_t>(d.now);
+  int64_t next = static_cast<int64_t>(d.aq.sampleT) + SENSOR_POST_LAG_S;
+  if (next <= now + MIN_SLEEP_S) {
+    int64_t steps = (now + MIN_SLEEP_S - next) / REFRESH_INTERVAL_S + 1;
+    next += steps * REFRESH_INTERVAL_S;
+  }
+  int64_t s = next - now + static_cast<int64_t>(fetchMs / 1000);
+  // A sensor that stopped posting must not stretch the sleep: cap it.
+  return static_cast<uint32_t>(s < REFRESH_INTERVAL_S + SENSOR_POST_LAG_S
+                                   ? s
+                                   : REFRESH_INTERVAL_S + SENSOR_POST_LAG_S);
+}
+
 }  // namespace
 
 void setup() {
@@ -77,7 +98,11 @@ void setup() {
 
   if (wake == buttons::Wake::FirstBoot) testmode::maybeRun();
 
-  if (display::hasContent()) display::showSpinner();
+  // The spinner is feedback for a key press; a timer wake has no one
+  // waiting on it, so it skips that extra panel refresh.
+  bool keyWake = wake != buttons::Wake::Timer &&
+                 wake != buttons::Wake::FirstBoot;
+  if (keyWake && display::hasContent()) display::showSpinner();
 
   Dashboard d;
   if (net::connect()) {
@@ -108,6 +133,7 @@ void setup() {
     Serial.println("wifi: connect failed");
   }
   net::off();  // radio off before the (slow) e-ink update
+  uint32_t fetchedAtMs = millis();
 
   // Cached data older than SLOW_REFRESH_S (e.g. after failed wifi) renders
   // as dashes, same as a failed fetch.
@@ -134,7 +160,8 @@ void setup() {
   display::finish();
 
   uint64_t elapsedUs = static_cast<uint64_t>(millis() - wakeStart) * 1000;
-  uint64_t intervalUs = static_cast<uint64_t>(REFRESH_INTERVAL_S) * 1000000;
+  uint64_t intervalUs =
+      static_cast<uint64_t>(nextWakeS(d, fetchedAtMs - wakeStart)) * 1000000;
   uint64_t sleepUs =
       elapsedUs < intervalUs ? intervalUs - elapsedUs : 60 * 1000000ULL;
   Serial.printf("cycle %u (%s) took %ums; sleeping %llus\n",
