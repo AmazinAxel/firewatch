@@ -71,8 +71,11 @@ bool saveFrame(const uint8_t* buf) {
   }
   if (o) ok &= f.write(out, o) == o;
   f.close();
+  // lfs_rename replaces an existing target atomically, so no remove first:
+  // one metadata commit less, and a power cut leaves the old or new frame.
+  if (ok && LittleFS.rename("/frame.tmp", FRAME_FILE)) return true;
   LittleFS.remove(FRAME_FILE);
-  return ok && LittleFS.rename("/frame.tmp", FRAME_FILE);
+  return false;
 }
 
 bool loadFrame(uint8_t* buf) {
