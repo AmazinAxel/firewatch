@@ -27,6 +27,12 @@ struct TextBox {
 };
 enum class HAlign { Left, Center, Right };
 
+// Draw `s` in font `f` (size 1, INK) with its baseline origin at (x, y):
+// the pixels Adafruit's setFont/setCursor/print would set, without its
+// per-pixel overhead. Clips at the canvas edge instead of wrapping.
+void drawText(GFXcanvas1& c, const GFXfont* f, int16_t x, int16_t y,
+              const char* s);
+
 // Draw `s` inside `box` using the largest font of `ladder` that fits both
 // dimensions; if even the smallest overflows, characters are dropped from
 // the end. This is the single path for all dynamic strings, guaranteeing

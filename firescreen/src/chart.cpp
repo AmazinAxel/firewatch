@@ -102,8 +102,7 @@ void draw(GFXcanvas1& c, int16_t x, int16_t y, int16_t w, int16_t h,
           px + static_cast<int64_t>(t - hist.startT) * pw /
                    (hist.endT - hist.startT));
     };
-    c.setFont(fonts::R18);
-    c.setTextColor(INK);
+    c.setFont(fonts::R18);  // for textWidth()
     int16_t lastRight = -1000;
     time_t t = (hist.startT / 3600 + 1) * 3600;  // next hour boundary
     for (; t < hist.endT; t += 3600) {
@@ -123,8 +122,8 @@ void draw(GFXcanvas1& c, int16_t x, int16_t y, int16_t w, int16_t h,
       if (lx + lw > px + pw + 2) lx = px + pw + 2 - lw;
       if (lx < lastRight + MIN_LABEL_GAP) continue;  // would collide — skip
       c.drawFastVLine(cxpos, axisY, TICK_LEN, INK);
-      c.setCursor(lx, axisY + 22);
-      c.print(buf);
+      render::drawText(c, fonts::R18, lx, static_cast<int16_t>(axisY + 22),
+                       buf);
       lastRight = lx + lw;
     }
   }
