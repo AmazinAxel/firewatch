@@ -14,7 +14,7 @@ constexpr int      TX_PIN = 4;     // SDS011 RXD -> ESP32 TX
 // Nova specs ~30s for the fan to fully exchange the chamber air; sampling then
 // runs through the stable tail. Every sensor command blocks 500 ms inside the
 // SDS library (SdsDustSensor::write), so reads land 1.5 s apart and the fan
-// runs ~52 s per cycle (0.5 wakeup + 30 warm-up + 14 x 1.5 reads).
+// runs ~51 s per cycle (0.5 wakeup + 30 warm-up + 14 reads + 13 gaps).
 constexpr uint32_t WARMUP_MS = 30000;  // fan spin-up before we trust a reading
 constexpr int      DISCARD_COUNT = 2;  // toss the first reads after warm-up
 constexpr int      SAMPLE_COUNT = 12;  // readings to median-average per cycle
@@ -93,13 +93,13 @@ void takeAndSendReading() {
   // Take DISCARD_COUNT + SAMPLE_COUNT reads; ignore the first few so a
   // not-quite-settled first reading never enters the median.
   for (int i = 0; i < DISCARD_COUNT + SAMPLE_COUNT; i++) {
+    if (i > 0) delay(SAMPLE_GAP_MS);  // gap between reads, none after the last
     PmResult pm = sds.queryPm();
     if (pm.isOk() && i >= DISCARD_COUNT) {
       pm25[good] = pm.pm25;
       pm10[good] = pm.pm10;
       good++;
     }
-    delay(SAMPLE_GAP_MS);
   }
 
   sds.sleep();                      // fan/laser off — this is what saves the sensor
