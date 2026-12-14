@@ -105,9 +105,12 @@ GFXcanvas1& canvas() { return gfx; }
 
 bool hasContent() { return sHasContent; }
 
-// The controller copies NEW->OLD during a refresh, so after refreshing we
-// rewrite the image to NEW (the driver's own display() does the same) to
-// keep both planes equal to what is on the glass.
+// After a refresh the controller copies NEW->OLD itself (N2OCP, set by
+// GxEPD2's init), so OLD always matches the glass. NEW is never rewritten
+// after a refresh: every refresh below is preceded by writing the full frame
+// to NEW (begin() for the spinner, push() for itself), and hibernate() loses
+// both planes anyway. GxEPD2_750_T7::writeImageAgain is empty for the same
+// reason.
 
 void showSpinner() {
   if (!sHasContent) return;
@@ -122,14 +125,11 @@ void showSpinner() {
   epd.writeImagePart(gfx.getBuffer(), wx, by, SCREEN_W, SCREEN_H, wx, by, ww,
                      SPINNER_BOX);
   epd.refresh(wx, by, ww, SPINNER_BOX);
-  epd.writeImagePart(gfx.getBuffer(), wx, by, SCREEN_W, SCREEN_H, wx, by, ww,
-                     SPINNER_BOX);
 }
 
 void push(bool full) {
   epd.writeImage(gfx.getBuffer(), 0, 0, SCREEN_W, SCREEN_H);
   epd.refresh(!full /*partial_update_mode*/);
-  epd.writeImage(gfx.getBuffer(), 0, 0, SCREEN_W, SCREEN_H);
   sHasContent = true;
 }
 
