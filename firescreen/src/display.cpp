@@ -111,14 +111,19 @@ bool hasContent() { return sHasContent; }
 
 void showSpinner() {
   if (!sHasContent) return;
-  int16_t bx = CROSS_X - SPINNER_BOX / 2;
-  int16_t by = CROSS_Y - SPINNER_BOX / 2;
   render::drawSpinnerBox(gfx);
-  epd.writeImagePart(gfx.getBuffer(), bx, by, SCREEN_W, SCREEN_H, bx, by,
-                     SPINNER_BOX, SPINNER_BOX);
-  epd.refresh(bx, by, SPINNER_BOX, SPINNER_BOX);
-  epd.writeImagePart(gfx.getBuffer(), bx, by, SCREEN_W, SCREEN_H, bx, by,
-                     SPINNER_BOX, SPINNER_BOX);
+  // GxEPD2 rounds the window's x down to a byte boundary but does not round
+  // x+w up, so widen the window to whole bytes ourselves; otherwise the
+  // box's rightmost columns (616..617) never reach the panel.
+  constexpr int16_t bx = CROSS_X - SPINNER_BOX / 2;
+  constexpr int16_t by = CROSS_Y - SPINNER_BOX / 2;
+  constexpr int16_t wx = bx & ~7;
+  constexpr int16_t ww = ((bx + SPINNER_BOX + 7) & ~7) - wx;
+  epd.writeImagePart(gfx.getBuffer(), wx, by, SCREEN_W, SCREEN_H, wx, by, ww,
+                     SPINNER_BOX);
+  epd.refresh(wx, by, ww, SPINNER_BOX);
+  epd.writeImagePart(gfx.getBuffer(), wx, by, SCREEN_W, SCREEN_H, wx, by, ww,
+                     SPINNER_BOX);
 }
 
 void push(bool full) {
