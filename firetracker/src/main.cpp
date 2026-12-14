@@ -114,9 +114,8 @@ void takeAndSendReading() {
     http.addHeader("Content-Type", "application/json");
     if (postToken[0] != '\0')  // homelab's AIRQUALITY_TOKEN; empty sends none
       http.addHeader("Authorization", String("Bearer ") + postToken);
-    char payload[48];
-    int  len = snprintf(payload, sizeof(payload), "{\"pm25\": %.1f, \"pm10\": %.1f}",
-                        pm25Med, pm10Med);
+    char payload[PAYLOAD_SIZE];
+    int  len = formatPayload(payload, pm25Med, pm10Med);
     http.POST((uint8_t*)payload, len);
     http.end();
   }
