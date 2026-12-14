@@ -45,11 +45,14 @@ int interpolate(float c, const Breakpoint (&table)[N]) {
 
 // EPA truncates before the lookup (pm2.5 to 0.1, pm10 to whole ug/m3), which
 // is what makes the tables gapless: 9.05 reads as 9.0, not a miss between
-// rows. The epsilon absorbs float error so 35.4f doesn't truncate to 35.3.
+// rows. The epsilons absorb float error so 225.4f (225.39999) doesn't
+// truncate to 225.3, without rounding a real 54.9995 up to 55.
 int fromPm25(float c) {
   return interpolate(std::floor(c * 10.0f + 1e-3f) / 10.0f, kPm25);
 }
-int fromPm10(float c) { return interpolate(std::floor(c + 1e-3f), kPm10); }
+int fromPm10(float c) {
+  return interpolate(std::floor(c * (1.0f + 1e-6f)), kPm10);
+}
 
 int fromSample(float pm25, float pm10) {
   int a = fromPm25(pm25), b = fromPm10(pm10);
