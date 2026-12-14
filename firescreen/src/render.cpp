@@ -47,6 +47,13 @@ void fmtWind(char* out, size_t n, float mph) {
   snprintf(out, n, "%dmph", static_cast<int>(lroundf(mph)));
 }
 
+// AQI is extrapolated past 500 in heavy smoke. Cap the shown number at 999:
+// the boxes are sized for three digits and textFitted would otherwise drop
+// trailing digits, so 1234 would read as "123".
+void fmtAqi(char* out, size_t n, int aqi) {
+  snprintf(out, n, "%d", aqi < 999 ? aqi : 999);
+}
+
 // --- top-left quadrant: current weather + two forecast days ----------------
 
 void drawWeather(GFXcanvas1& c, const Dashboard& d) {
@@ -110,7 +117,7 @@ void drawWeather(GFXcanvas1& c, const Dashboard& d) {
     fmtWind(buf, sizeof(buf), f.windMph);
     textFitted(c, {416, ty, 80, 34}, buf, {fonts::R28}, HAlign::Left);
     if (f.aqiMax >= 0) {
-      snprintf(buf, sizeof(buf), "%d", f.aqiMax);
+      fmtAqi(buf, sizeof(buf), f.aqiMax);
       textFitted(c, {500, ty, 42, 34}, buf, {fonts::B28}, HAlign::Right);
       // Box tuned so the R18 label shares the value's baseline (ty+27).
       textFitted(c, {548, static_cast<int16_t>(ty + 8), 28, 26}, "aqi",
@@ -124,7 +131,7 @@ void drawWeather(GFXcanvas1& c, const Dashboard& d) {
 void drawAqiPanel(GFXcanvas1& c, const Dashboard& d) {
   char buf[16];
   if (d.aq.ok)
-    snprintf(buf, sizeof(buf), "%d", d.aq.aqi);
+    fmtAqi(buf, sizeof(buf), d.aq.aqi);
   else
     strcpy(buf, "-");
   textFitted(c, {596, 4, 198, 160}, buf, {fonts::B144, fonts::B112},
@@ -147,7 +154,7 @@ void drawPmPanel(GFXcanvas1& c, const Dashboard& d) {
   for (int i = 0; i < 3; ++i) {
     int16_t y = static_cast<int16_t>(260 + i * 60);
     if (rows[i].ok)
-      snprintf(buf, sizeof(buf), "%d", rows[i].value);
+      fmtAqi(buf, sizeof(buf), rows[i].value);
     else
       strcpy(buf, "-");
     textFitted(c, {598, y, 100, 50}, buf, {fonts::B44, fonts::B36},
