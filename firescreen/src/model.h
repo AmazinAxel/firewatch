@@ -47,9 +47,13 @@ struct DayForecast {
 
 struct AirQuality {
   bool ok = false;
-  int aqi = 0;      // headline: max(pm25Aqi, pm10Aqi) of the latest sample
-  int pm25Aqi = 0;
+  int aqi = 0;      // headline: max(pm25Aqi, pm10Aqi)
+  int pm25Aqi = 0;  // EPA NowCast AQI (or the newest sample's, see nowCast)
   int pm10Aqi = 0;
+  bool nowCast = false;  // false = fallback to a fresh single sample
+  time_t sampleT = 0;    // newest sensor sample, homelab server clock
+  time_t serverT = 0;    // homelab's Date header (same clock); 0 = none
+  uint32_t serverMs = 0; // millis() when serverT was read
 };
 
 struct GovAqi {  // AirNow observation for the configured ZIP
@@ -57,7 +61,8 @@ struct GovAqi {  // AirNow observation for the configured ZIP
   int aqi = 0;
 };
 
-// Downsampled AQI history. v[i] is the max AQI within bucket i covering
+// Downsampled AQI history. v[i] is the AQI of the mean concentration within
+// bucket i covering
 // [startT + i*bucketSec, startT + (i+1)*bucketSec); -1 marks an empty bucket.
 struct History {
   bool ok = false;
@@ -66,6 +71,25 @@ struct History {
   time_t startT = 0, endT = 0;
   int16_t v[CHART_MAX_BUCKETS] = {};
 };
+
+// Hourly relative humidity (%) at the sensor's location, for the SDS011
+// humidity correction. v[i] is the value at startT + i hours; 255 = missing.
+struct RhSeries {
+  time_t startT = 0;
+  uint16_t count = 0;
+  uint8_t v[RH_HOURS] = {};
+};
+
+// RH at epoch second t from the nearest hourly value; -1 when unknown. A
+// time up to 2.5 hours past the last value still uses it (the series is
+// refetched every SLOW_REFRESH_S, so the newest samples run past it).
+inline float rhAt(const RhSeries& s, int64_t t) {
+  if (s.count == 0 || t < static_cast<int64_t>(s.startT) - 1800) return -1;
+  int64_t i = (t - static_cast<int64_t>(s.startT) + 1800) / 3600;
+  if (i >= s.count) i = i <= s.count + 1 ? s.count - 1 : -1;
+  if (i < 0 || s.v[i] > 100) return -1;
+  return s.v[i];
+}
 
 struct Battery {
   bool ok = false;

@@ -4,9 +4,9 @@
 // Partial ("fast") refreshes need the controller's previous-frame buffer to
 // hold what is actually on the glass, but the panel is hibernated between
 // wakes and loses its RAM. We therefore persist the rendered frame
-// (RLE-compressed, ~4 KB) to LittleFS on every cycle and restore it into
-// both controller buffers right after init — this is what makes flicker-free
-// partial refreshes work across deep sleep.
+// (row-delta + run-length coded, ~6-9 KB) to LittleFS on every cycle and
+// restore it into both controller buffers right after init — this is what
+// makes flicker-free partial refreshes work across deep sleep.
 #pragma once
 
 #include <Adafruit_GFX.h>
