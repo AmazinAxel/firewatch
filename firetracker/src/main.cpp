@@ -5,17 +5,20 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include "SdsDustSensor.h"
+#include "reading.h"
 #include "secrets.h"
 
 // --- Tuning ---------------------------------------------------------------
 constexpr int      RX_PIN = 5;     // SDS011 TXD -> ESP32 RX
 constexpr int      TX_PIN = 4;     // SDS011 RXD -> ESP32 TX
 // Nova specs ~30s for the fan to fully exchange the chamber air; sampling then
-// runs through the stable tail (~44s total fan-on per cycle).
+// runs through the stable tail. Every sensor command blocks 500 ms inside the
+// SDS library (SdsDustSensor::write), so reads land 1.5 s apart and the fan
+// runs ~51 s per cycle (0.5 wakeup + 30 warm-up + 14 reads + 13 gaps).
 constexpr uint32_t WARMUP_MS = 30000;  // fan spin-up before we trust a reading
 constexpr int      DISCARD_COUNT = 2;  // toss the first reads after warm-up
 constexpr int      SAMPLE_COUNT = 12;  // readings to median-average per cycle
-constexpr uint32_t SAMPLE_GAP_MS = 1000;
+constexpr uint32_t SAMPLE_GAP_MS = 1000; // + the library's 500 ms per query
 constexpr uint32_t MEASURE_INTERVAL_MS = 600000UL; // 10 min between readings
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 15000;
 
@@ -31,9 +34,8 @@ SdsDustSensor sds(Serial1);
 
 uint32_t lastMeasure = 0;
 
-void  waitForWiFi();
-void  takeAndSendReading();
-float median(float* arr, int n);
+void waitForWiFi();
+void takeAndSendReading();
 
 void setup() {
   setCpuFrequencyMhz(80);
@@ -64,11 +66,12 @@ void setup() {
 }
 
 void loop() {
-  if (millis() - lastMeasure >= MEASURE_INTERVAL_MS) {
-    lastMeasure += MEASURE_INTERVAL_MS;
-    takeAndSendReading();
-  }
-  delay(500);
+  // Block until the next reading is due: one task wakeup per interval instead
+  // of a 500 ms poll. The radio keepalive runs in the Wi-Fi task regardless.
+  uint32_t elapsed = millis() - lastMeasure;
+  if (elapsed < MEASURE_INTERVAL_MS) delay(MEASURE_INTERVAL_MS - elapsed);
+  lastMeasure += MEASURE_INTERVAL_MS;
+  takeAndSendReading();
 }
 
 // Block until associated (or timeout). Auto-reconnect does the reconnecting;
@@ -82,6 +85,11 @@ void waitForWiFi() {
 }
 
 void takeAndSendReading() {
+  // Auto-reconnect gives up for good after some disconnect reasons in this
+  // core (e.g. AUTH_FAIL while the router reboots); kick it here so posting
+  // resumes without a power cycle. Overlaps the sampling below.
+  if (WiFi.status() != WL_CONNECTED) WiFi.reconnect();
+
   sds.wakeup();                     // fan on — the only time it runs
   delay(WARMUP_MS);                 // let airflow stabilize
 
@@ -90,16 +98,18 @@ void takeAndSendReading() {
   // Take DISCARD_COUNT + SAMPLE_COUNT reads; ignore the first few so a
   // not-quite-settled first reading never enters the median.
   for (int i = 0; i < DISCARD_COUNT + SAMPLE_COUNT; i++) {
+    if (i > 0) delay(SAMPLE_GAP_MS);  // gap between reads, none after the last
     PmResult pm = sds.queryPm();
     if (pm.isOk() && i >= DISCARD_COUNT) {
       pm25[good] = pm.pm25;
       pm10[good] = pm.pm10;
       good++;
     }
-    delay(SAMPLE_GAP_MS);
   }
 
-  sds.sleep();                      // fan/laser off — this is what saves the sensor
+  // Fan/laser off — this is what saves the sensor. Retry once if the reply
+  // was lost, or the fan could run until the next reading.
+  if (!sds.sleep().isOk()) sds.sleep();
 
   if (good == 0) return;            // no valid readings; try again next interval
 
@@ -114,25 +124,9 @@ void takeAndSendReading() {
     http.addHeader("Content-Type", "application/json");
     if (postToken[0] != '\0')  // homelab's AIRQUALITY_TOKEN; empty sends none
       http.addHeader("Authorization", String("Bearer ") + postToken);
-    char payload[48];
-    int  len = snprintf(payload, sizeof(payload), "{\"pm25\": %.1f, \"pm10\": %.1f}",
-                        pm25Med, pm10Med);
+    char payload[PAYLOAD_SIZE];
+    int  len = formatPayload(payload, pm25Med, pm10Med);
     http.POST((uint8_t*)payload, len);
     http.end();
   }
-}
-
-// Insertion sort + middle value. n is small (<= SAMPLE_COUNT), so this is cheap.
-float median(float* arr, int n) {
-  for (int i = 1; i < n; i++) {
-    float key = arr[i];
-    int j = i - 1;
-    while (j >= 0 && arr[j] > key) {
-      arr[j + 1] = arr[j];
-      j--;
-    }
-    arr[j + 1] = key;
-  }
-  if (n & 1) return arr[n / 2];
-  return (arr[n / 2 - 1] + arr[n / 2]) / 2.0f;
 }

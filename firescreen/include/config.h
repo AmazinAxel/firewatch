@@ -28,10 +28,17 @@ constexpr int PIN_BATT_EN = 6;   // must be driven HIGH to power the divider
 // ---------------------------------------------------------------------------
 // Behavior
 // ---------------------------------------------------------------------------
-constexpr uint32_t REFRESH_INTERVAL_S = 5 * 60;  // wake + redraw cadence
+// Wake + redraw cadence. Matches firetracker's 10-minute reading cadence;
+// wakes are aligned to land SENSOR_POST_LAG_S after each new reading.
+constexpr uint32_t REFRESH_INTERVAL_S = 10 * 60;
+// Wake this long after the next expected reading (covers WiFi/HTTP jitter).
+constexpr uint32_t SENSOR_POST_LAG_S = 90;
+constexpr uint32_t MIN_SLEEP_S = 60;
 // Weather/AirNow update hourly upstream, so they are cached across deep
 // sleep and refetched at this cadence (or on a refresh/full key press).
 constexpr uint32_t SLOW_REFRESH_S = 30 * 60;
+// After a failed weather/AirNow fetch, wait this long before trying again.
+constexpr uint32_t RETRY_AFTER_FAIL_S = 20 * 60;
 constexpr uint32_t PARTIAL_PER_FULL = 5;         // every Nth refresh is a full one
 constexpr uint32_t KEY_HOLD_FULL_MS = 800;       // hold refresh key this long = full
 // Boot window to enter USB test mode. Long enough for the host to
@@ -89,4 +96,17 @@ constexpr uint16_t CHART_BUCKETS_7D = 52;   // one dot per ~3.2 h
 constexpr uint16_t CHART_MAX_BUCKETS =
     CHART_BUCKETS_24H > CHART_BUCKETS_7D ? CHART_BUCKETS_24H : CHART_BUCKETS_7D;
 
-constexpr bool SHOW_BATTERY = true;  // small % next to the "updated" stamp
+constexpr bool SHOW_BATTERY = true;
+
+// ---------------------------------------------------------------------------
+// Air-quality math
+// ---------------------------------------------------------------------------
+// Divide SDS011 readings by the Wesseling 2019 humidity factor (see aqi.h)
+// using Open-Meteo's hourly RH. The SDS011 has no heater or dryer, so in
+// humid or foggy air it counts water as particles and reads high.
+constexpr bool HUMIDITY_CORRECTION = true;
+// Hours of RH history: 7 days for the 7d chart plus slack for cache age.
+constexpr uint16_t RH_HOURS = 171;
+// With too little data for a NowCast (sensor just started) the newest raw
+// sample is shown instead, but only if it is at most this old.
+constexpr uint32_t SAMPLE_MAX_AGE_S = 30 * 60;  // small % next to the "updated" stamp

@@ -15,13 +15,16 @@ enum class Wake {
   FullKey,     // KEY3: refresh with a full, ghost-clearing update
 };
 
+// Decode the wake source. Also releases the pad holds armAndSleep() left,
+// so call it first on every boot, before touching PIN_BATT_EN or the keys.
 Wake cause();
 
 // After a RefreshKey wake: true if the key is still held KEY_HOLD_FULL_MS
 // later — the alternate "force a full refresh" gesture.
 bool refreshKeyHeldLong();
 
-// Arm timer + button wake sources and enter deep sleep. Never returns.
+// Arm timer + button wake sources, hold PIN_BATT_EN low, and enter deep
+// sleep. Never returns.
 [[noreturn]] void armAndSleep(uint64_t sleepUs);
 
 }  // namespace buttons

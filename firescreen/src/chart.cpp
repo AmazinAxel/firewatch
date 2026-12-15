@@ -62,7 +62,7 @@ void draw(GFXcanvas1& c, int16_t x, int16_t y, int16_t w, int16_t h,
   if (hi == lo) hi = lo + step;
 
   // Left gutter sized to the widest y label, so the plot claims the rest.
-  char buf[8];
+  char buf[12];  // fits any int; also reused for x-axis labels
   snprintf(buf, sizeof(buf), "%d", hi);
   c.setFont(fonts::R18);
   const int16_t gutterL = textWidth(c, buf) + TICK_LEN + 6;
@@ -102,8 +102,7 @@ void draw(GFXcanvas1& c, int16_t x, int16_t y, int16_t w, int16_t h,
           px + static_cast<int64_t>(t - hist.startT) * pw /
                    (hist.endT - hist.startT));
     };
-    c.setFont(fonts::R18);
-    c.setTextColor(INK);
+    c.setFont(fonts::R18);  // for textWidth()
     int16_t lastRight = -1000;
     time_t t = (hist.startT / 3600 + 1) * 3600;  // next hour boundary
     for (; t < hist.endT; t += 3600) {
@@ -111,7 +110,7 @@ void draw(GFXcanvas1& c, int16_t x, int16_t y, int16_t w, int16_t h,
       localtime_r(&t, &tm);
       if (hist.range7d) {
         if (tm.tm_hour != 12) continue;
-        strncpy(buf, timeutil::weekdayName(tm.tm_wday), sizeof(buf));
+        snprintf(buf, sizeof(buf), "%s", timeutil::weekdayName(tm.tm_wday));
       } else {
         if (tm.tm_hour % 3 != 0) continue;
         timeutil::fmtHour12(tm.tm_hour, buf);
@@ -123,8 +122,8 @@ void draw(GFXcanvas1& c, int16_t x, int16_t y, int16_t w, int16_t h,
       if (lx + lw > px + pw + 2) lx = px + pw + 2 - lw;
       if (lx < lastRight + MIN_LABEL_GAP) continue;  // would collide — skip
       c.drawFastVLine(cxpos, axisY, TICK_LEN, INK);
-      c.setCursor(lx, axisY + 22);
-      c.print(buf);
+      render::drawText(c, fonts::R18, lx, static_cast<int16_t>(axisY + 22),
+                       buf);
       lastRight = lx + lw;
     }
   }
