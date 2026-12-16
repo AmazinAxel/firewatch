@@ -8,4 +8,7 @@ namespace airnow {
 
 void fetch(GovAqi& gov);
 
+// Fill days[i].aqiMax from AirNow's daily forecast, matched on dayNum.
+void fetchForecast(DayForecast days[2]);
+
 }  // namespace airnow
