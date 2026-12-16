@@ -40,13 +40,6 @@ constexpr const char* kUrls[] = {
     WEATHER_QUERY,
 };
 
-// Open-Meteo's separate air-quality service: hourly US AQI forecast, no key.
-constexpr const char* kAqiUrl =
-    "https://air-quality-api.open-meteo.com/v1/air-quality"
-    "?latitude=" LAT "&longitude=" LON
-    "&hourly=us_aqi&forecast_days=3&timezone=America%2FLos_Angeles"
-    "&timeformat=unixtime";
-
 int64_t floorDiv(int64_t a, int64_t b) {
   return a / b - ((a % b != 0) && ((a < 0) != (b < 0)));
 }
@@ -60,40 +53,6 @@ int64_t localDayOfMidnight(int64_t t, int32_t utcOffset) {
 // Number or NaN: a null (model has no value) must not read as 0 degrees.
 float num(JsonVariantConst v) {
   return v.is<float>() ? v.as<float>() : NAN;
-}
-
-// Fill each forecast day's max US AQI from the hourly entries inside the
-// day's [midnight, next midnight) span. The spans are the forecast's own
-// local midnights, so DST days (23 or 25 hours) come out exact.
-void fetchAqiForecast(WiFiClientSecure& client, DayForecast days[2],
-                      const int64_t bounds[3]) {
-  HTTPClient http;
-  net::setupHttp(http);
-  if (!http.begin(client, kAqiUrl)) return;
-  int code = http.GET();
-  if (code != HTTP_CODE_OK) {
-    Serial.printf("aqi-forecast: HTTP %d\n", code);
-    http.end();
-    return;
-  }
-  JsonDocument doc;
-  DeserializationError err = deserializeJson(doc, http.getStream());
-  http.end();
-  if (err) {
-    Serial.printf("aqi-forecast: json %s\n", err.c_str());
-    return;
-  }
-  JsonArrayConst times = doc["hourly"]["time"];
-  JsonArrayConst values = doc["hourly"]["us_aqi"];
-  for (size_t i = 0; i < times.size() && i < values.size(); ++i) {
-    if (!times[i].is<int64_t>() || !values[i].is<int>()) continue;
-    int v = values[i].as<int>();
-    if (v < 0) continue;
-    int64_t t = times[i].as<int64_t>();
-    for (int di = 0; di < 2; ++di)
-      if (t >= bounds[di] && t < bounds[di + 1] && v > days[di].aqiMax)
-        days[di].aqiMax = static_cast<int16_t>(v < 32767 ? v : 32767);
-  }
 }
 
 // How usable one forecast response was.
@@ -173,6 +132,7 @@ Quality fetchForecast(WiFiClientSecure& client, const char* url,
     d.loF = num(daily["temperature_2m_min"][idx]);
     d.windMph = num(daily["wind_speed_10m_max"][idx]);
     d.windDeg = daily["wind_direction_10m_dominant"][idx] | 0;
+    d.dayNum = static_cast<int32_t>(dayNum);
     d.ok = true;
   }
 
@@ -224,7 +184,6 @@ void fetch(CurrentWeather& cur, DayForecast days[2], RhSeries& rh,
   days[1] = best->days[1];
   if (best->rh.count > 0) rh = best->rh;
   if (nowOut == 0 && best->headerNow) nowOut = best->headerNow;
-  if (best->bounds[2] != 0) fetchAqiForecast(client, days, best->bounds);
 }
 
 }  // namespace weather

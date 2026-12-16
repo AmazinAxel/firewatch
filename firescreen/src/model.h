@@ -42,7 +42,8 @@ struct DayForecast {
   float windMph = 0;
   int16_t windDeg = 0;
   int16_t wmoCode = 0;
-  int16_t aqiMax = -1;  // forecast day-max US AQI; <0 = unknown
+  int16_t aqiMax = -1;  // AirNow forecast AQI (worst pollutant); <0 = unknown
+  int32_t dayNum = 0;   // local days since 1970-01-01, matches AirNow dates
 };
 
 struct AirQuality {
