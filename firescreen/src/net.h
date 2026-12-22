@@ -21,6 +21,32 @@ bool connect();
 // straight off the stream) and HTTP_TIMEOUT_MS for connect and reads.
 void setupHttp(HTTPClient& http);
 
+// Sleep until `client` has bytes to read, the server closes, or timeoutMs
+// passes without data. The task blocks in lwIP's select() on the socket and
+// is woken by the packet itself, instead of polling available(). Works for
+// plain and TLS clients. True when there is something to read.
+bool waitForData(WiFiClient& client, uint32_t timeoutMs);
+
+// Response-body stream for parsers that pull bytes through
+// Stream::readBytes() (ArduinoJson). The stock path waits for the next
+// packet in Stream::timedRead(), which spins the CPU flat out for the whole
+// gap between TLS records; this one sleeps in waitForData() instead.
+class WaitingStream : public Stream {
+ public:
+  WaitingStream(WiFiClient& client, uint32_t timeoutMs)
+      : client_(client), timeoutMs_(timeoutMs) {}
+
+  int available() override { return client_.available(); }
+  int read() override;
+  int peek() override;
+  size_t readBytes(char* buffer, size_t length) override;
+  size_t write(uint8_t) override { return 0; }  // read-only
+
+ private:
+  WiFiClient& client_;
+  uint32_t timeoutMs_;
+};
+
 // Resolve HOMELAB_HOST. Uses the RTC-cached IP when present; falls back to
 // an mDNS query for *.local names or DNS otherwise. Returns INADDR_NONE on
 // failure. Call invalidateHomelabIp() if a request to the cached IP fails.

@@ -38,8 +38,9 @@ void fetch(GovAqi& gov) {
   JsonDocument filter;
   filter[0]["nowcastAQI"] = true;
   JsonDocument doc;
-  DeserializationError err = deserializeJson(
-      doc, http.getStream(), DeserializationOption::Filter(filter));
+  net::WaitingStream body(http.getStream(), HTTP_TIMEOUT_MS);
+  DeserializationError err =
+      deserializeJson(doc, body, DeserializationOption::Filter(filter));
   http.end();
   if (err || !doc.is<JsonArray>()) {
     Serial.println("airnow: bad json");
@@ -107,8 +108,9 @@ void fetchForecast(DayForecast days[2]) {
   filter[0]["aqi"] = true;
   filter[0]["categoryNumber"] = true;
   JsonDocument doc;
-  DeserializationError err = deserializeJson(
-      doc, http.getStream(), DeserializationOption::Filter(filter));
+  net::WaitingStream body(http.getStream(), HTTP_TIMEOUT_MS);
+  DeserializationError err =
+      deserializeJson(doc, body, DeserializationOption::Filter(filter));
   http.end();
   if (err || !doc.is<JsonArray>()) {
     Serial.println("airnow-forecast: bad json");
