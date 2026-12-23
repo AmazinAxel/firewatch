@@ -14,8 +14,7 @@
 namespace weather {
 namespace {
 
-// Current + 4 daily entries (today for H/L, the two forecast rows, and the
-// day after, whose midnight ends the second row) +
+// Current + 3 daily entries (today for H/L and the two forecast rows) +
 // the past 170 hours and the current hour of relative humidity, already in
 // Fahrenheit/mph. Times come as unix seconds; utc_offset_seconds gives the
 // Pacific offset for turning them into local days.
@@ -28,7 +27,7 @@ namespace {
   "wind_speed_10m_max,wind_direction_10m_dominant"                        \
   "&hourly=relative_humidity_2m&past_hours=170&forecast_hours=1"          \
   "&temperature_unit=fahrenheit&wind_speed_unit=mph"                      \
-  "&timezone=America%2FLos_Angeles&forecast_days=4&timeformat=unixtime"
+  "&timezone=America%2FLos_Angeles&forecast_days=3&timeformat=unixtime"
 
 // NOAA's National Blend of Models: bias-corrected against US station
 // observations, and what NWS forecasts start from. Open-Meteo's default
@@ -62,7 +61,6 @@ struct Forecast {
   CurrentWeather cur;
   DayForecast days[2];
   RhSeries rh;
-  int64_t bounds[3] = {0, 0, 0};  // local midnights; all 0 = unknown
   time_t headerNow = 0;
 };
 
@@ -115,15 +113,12 @@ Quality fetchForecast(WiFiClientSecure& client, const char* url,
   w.loF = num(daily["temperature_2m_min"][0]);
   w.ok = true;
 
-  for (int i = 0; i < 3; ++i) {  // midnights of daily[1..3]
-    JsonVariantConst t = daily["time"][i + 1];
-    f.bounds[i] = t.is<int64_t>() ? t.as<int64_t>() : 0;
-  }
   for (int i = 0; i < 2; ++i) {
     DayForecast& d = f.days[i];
     int idx = i + 1;  // daily[0] is today
-    if (f.bounds[i] == 0 || !daily["weather_code"][idx].is<int>()) continue;
-    int64_t dayNum = localDayOfMidnight(f.bounds[i], off);
+    JsonVariantConst t = daily["time"][idx];
+    if (!t.is<int64_t>() || !daily["weather_code"][idx].is<int>()) continue;
+    int64_t dayNum = localDayOfMidnight(t.as<int64_t>(), off);
     // 1970-01-01 was a Thursday (4); weekdays count from Sunday = 0.
     int wd = static_cast<int>(((dayNum + 4) % 7 + 7) % 7);
     strncpy(d.name, timeutil::weekdayName(wd), sizeof(d.name) - 1);
