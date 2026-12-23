@@ -14,7 +14,6 @@ RECOGNIZED = [
     "WIFI_PASSWORD",
     "AIRNOW_TOKEN",
     "HOMELAB_HOST",
-    "ZIP",
     "LAT",
     "LON",
 ]
@@ -41,4 +40,4 @@ if "WIFI_SSID" not in found or "WIFI_PASSWORD" not in found:
         "firmware will only work in USB test mode.\033[0m"
     )
 if "AIRNOW_TOKEN" not in found:
-    print("load_env.py: AIRNOW_TOKEN not set — the AirNow row will show a dash.")
+    print("load_env.py: AIRNOW_TOKEN not set — the AirNow row will show a dash and the forecast no AQI.")

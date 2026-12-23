@@ -1,5 +1,6 @@
-// AirNow ("gov") AQI for the configured ZIP. Requires AIRNOW_TOKEN in .env;
-// without it the fetch is skipped and the row renders a dash.
+// AirNow ("gov") AQI and daily AQI forecast for the configured LAT/LON.
+// Requires AIRNOW_TOKEN in .env; without it both fetches are skipped, the row
+// renders a dash and the forecast rows no AQI.
 #pragma once
 
 #include "model.h"
