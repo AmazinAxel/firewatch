@@ -126,8 +126,8 @@ void setup() {
       CurrentWeather cur;
       DayForecast days[2];
       weather::fetch(cur, days, sRh, d.now);
-      airnow::fetchForecast(days);
       if (cur.ok) {
+        airnow::fetchForecast(days);
         sCur = cur;
         sDays[0] = days[0];
         sDays[1] = days[1];
