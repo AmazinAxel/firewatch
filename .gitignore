@@ -1,4 +1,4 @@
 .pio/
 FirewatchSettings.h
-tools/
+/tools/
 secrets.h
