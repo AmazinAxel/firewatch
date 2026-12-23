@@ -57,7 +57,7 @@ struct AirQuality {
   uint32_t serverMs = 0; // millis() when serverT was read
 };
 
-struct GovAqi {  // AirNow observation for the configured ZIP
+struct GovAqi {  // AirNow observation for the configured LAT/LON
   bool ok = false;
   int aqi = 0;
 };
