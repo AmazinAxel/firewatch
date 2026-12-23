@@ -90,7 +90,7 @@ void fetchForecast(DayForecast days[2]) {
   HTTPClient http;
   net::setupHttp(http);
   if (!http.begin(client,
-                  "https://www.airnowapi.org/aq/forecast/current/ziplatlong/"
+                  "https://www.airnowapi.org/aq/forecast/current/"
                   "?format=application/json&latitude=" LAT "&longitude=" LON
                   "&API_KEY=" AIRNOW_TOKEN))
     return;
@@ -115,8 +115,8 @@ void fetchForecast(DayForecast days[2]) {
     return;
   }
 
-  // Entries come nearest reporting area first; stick to that one area so
-  // a distant, smokier area can't inflate the number. Each entry is one
+  // The service answers for one reporting area; stick to the first anyway, so
+  // a distant, smokier one could never inflate the number. Each entry is one
   // pollutant's daily forecast (PM AQI is already a 24 h average); the day's
   // value is the worst pollutant, as AirNow headlines it.
   const char* area = nullptr;
