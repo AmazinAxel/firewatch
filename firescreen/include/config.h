@@ -69,9 +69,6 @@ constexpr uint32_t MDNS_QUERY_TIMEOUT_MS = 4000;
 #ifndef HOMELAB_HOST
 #define HOMELAB_HOST "alechomelab.local"
 #endif
-#ifndef ZIP
-#define ZIP "00000"
-#endif
 #ifndef LAT
 #define LAT "48.75"
 #endif
