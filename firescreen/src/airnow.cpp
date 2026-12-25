@@ -25,7 +25,7 @@ void fetch(GovAqi& gov) {
   if (strlen(AIRNOW_TOKEN) == 0) return;
 
   WiFiClientSecure client;
-  client.setInsecure();
+  net::checkCertificates(client);  // the URL has the key
   HTTPClient http;
   net::setupHttp(http);
   // The current-generation observation endpoint (the classic zipCode API
@@ -73,7 +73,7 @@ void fetchForecast(DayForecast days[2]) {
   if (strlen(AIRNOW_TOKEN) == 0) return;
 
   WiFiClientSecure client;
-  client.setInsecure();
+  net::checkCertificates(client);  // the URL has the key
   HTTPClient http;
   net::setupHttp(http);
   if (!http.begin(client,
