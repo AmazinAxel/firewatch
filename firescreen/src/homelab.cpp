@@ -25,25 +25,21 @@ struct Work {
 };
 
 // Read up to `limit` body bytes through `chunk`, handing each piece to
-// `sink`. Returns the number of bytes read.
+// `sink`. Sleeps on the socket between packets (net::waitForData) and stops
+// when the server closes or HTTP_TIMEOUT_MS passes without a byte. Returns
+// the number of bytes read.
 template <typename Sink>
 size_t readBody(HTTPClient& http, size_t limit, char (&chunk)[1024],
                 Sink sink) {
   WiFiClient* stream = http.getStreamPtr();
   size_t got = 0;
-  uint32_t deadline = millis() + HTTP_TIMEOUT_MS;
-  while (http.connected() && got < limit && millis() < deadline) {
-    int avail = stream->available();
-    if (avail <= 0) {
-      delay(5);
-      continue;
-    }
-    int n = stream->readBytes(
-        chunk, std::min({static_cast<size_t>(avail), sizeof(chunk), limit - got}));
+  while (stream && got < limit &&
+         net::waitForData(*stream, HTTP_TIMEOUT_MS)) {
+    int n = stream->read(reinterpret_cast<uint8_t*>(chunk),
+                         std::min(sizeof(chunk), limit - got));
     if (n <= 0) break;
     sink(chunk, static_cast<size_t>(n));
     got += n;
-    deadline = millis() + HTTP_TIMEOUT_MS;
   }
   return got;
 }

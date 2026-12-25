@@ -11,6 +11,39 @@
 namespace testmode {
 namespace {
 
+// While the session is open, the USB link is checked this often for a closed
+// port (the USB-Serial-JTAG peripheral raises no event when the host closes
+// it). Incoming bytes wake the wait at once via the CDC RX event.
+constexpr uint32_t kLinkCheckMs = 250;
+
+// Given from the USB CDC RX event (the core's event task) for each packet.
+SemaphoreHandle_t sRx = nullptr;
+
+void onUsbRx(void*, esp_event_base_t, int32_t, void*) { xSemaphoreGive(sRx); }
+
+// Hook the RX event once. False only if the semaphore can't be made.
+bool listen() {
+  if (sRx) return true;
+  sRx = xSemaphoreCreateBinary();
+  if (!sRx) return false;
+  Serial.onEvent(ARDUINO_HW_CDC_RX_EVENT, onUsbRx);
+  return true;
+}
+
+// Sleep until a byte is waiting or `ms` passes. True when one is waiting.
+// A give left over from bytes already read wakes it early, then it sleeps
+// again for the rest of the time.
+bool waitForInput(uint32_t ms) {
+  if (!listen()) return Serial.available() > 0;
+  uint32_t start = millis();
+  while (Serial.available() <= 0) {
+    uint32_t elapsed = millis() - start;
+    if (elapsed >= ms) return false;
+    xSemaphoreTake(sRx, pdMS_TO_TICKS(ms - elapsed) + 1);
+  }
+  return true;
+}
+
 void applyPayload(const JsonDocument& doc, Dashboard& d) {
   d = Dashboard{};  // absent sections stay ok=false and render as dashes
 
@@ -97,7 +130,8 @@ bool handleLine(const String& line, Dashboard& d) {
   return true;
 }
 
-// Read lines without blocking so a host disconnect (DTR drop) is noticed.
+// Sleeps until input arrives, waking every kLinkCheckMs so a host
+// disconnect is still noticed.
 void session() {
   Serial.println(
       "testmode: send JSON per line to render; 'full' = full refresh; "
@@ -105,6 +139,7 @@ void session() {
   Dashboard d;
   String line;
   while (Serial) {
+    if (!waitForInput(kLinkCheckMs)) continue;  // re-check the link
     while (Serial.available()) {
       char ch = static_cast<char>(Serial.read());
       if (ch == '\n') {
@@ -115,7 +150,6 @@ void session() {
         line += ch;
       }
     }
-    delay(20);
   }
   Serial.println("testmode: host disconnected");
 }
@@ -123,14 +157,8 @@ void session() {
 }  // namespace
 
 void maybeRun() {
-  uint32_t start = millis();
-  while (millis() - start < SERIAL_TESTMODE_WINDOW_MS) {
-    if (Serial.available()) {
-      session();
-      return;
-    }
-    delay(10);
-  }
+  // Sleeps through the window unless a byte arrives (USB RX event).
+  if (waitForInput(SERIAL_TESTMODE_WINDOW_MS)) session();
 }
 
 void interactiveWhileConnected() {

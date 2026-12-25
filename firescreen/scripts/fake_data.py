@@ -175,19 +175,36 @@ def open_testmode(port_hint) -> serial.Serial:
     sys.exit("no port appeared — is the device plugged in?")
 
 
+def wait_for(s: serial.Serial, markers, timeout_s: float) -> bool:
+    """Print device lines until one contains a marker or timeout_s passes.
+
+    Each readline() blocks until a whole line arrives (or the time left
+    runs out), so this wakes once per line rather than on a poll interval.
+    """
+    deadline = time.monotonic() + timeout_s
+    prev = s.timeout
+    try:
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return False
+            s.timeout = left
+            line = s.readline().decode(errors="replace").strip()
+            if line:
+                print(f"  {line}")
+            if any(m in line for m in markers):
+                return True
+    finally:
+        s.timeout = prev
+
+
 def send(s: serial.Serial, payload: dict, label: str):
     # If the knock missed the boot window the device first finishes its
     # normal refresh cycle (fetch + e-ink update), so allow generous time.
     print(f"→ {label}")
     s.write((json.dumps(payload) + "\n").encode())
-    deadline = time.time() + 90
-    while time.time() < deadline:
-        line = s.readline().decode(errors="replace").strip()
-        if line:
-            print(f"  {line}")
-        if "rendered" in line or "bad json" in line:
-            return
-    print("  (no render ack — device may still be busy)")
+    if not wait_for(s, ("rendered", "bad json"), 90):
+        print("  (no render ack — device may still be busy)")
 
 
 def main():
@@ -223,9 +240,10 @@ def main():
             if not line:
                 continue
             s.write((line + "\n").encode())
-            time.sleep(0.5)
-            while s.in_waiting:
-                print(" ", s.readline().decode(errors="replace").strip())
+            # Wait for the device's answer (a full refresh takes seconds)
+            # instead of sleeping a fixed half second and draining.
+            if not wait_for(s, ("rendered", "bad json", "leaving session"), 30):
+                print("  (no answer yet — device may still be busy)")
             if line == "exit":
                 break
     except (KeyboardInterrupt, EOFError):

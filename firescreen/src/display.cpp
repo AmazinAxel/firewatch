@@ -17,6 +17,37 @@ GxEPD2_750_T7 epd(PIN_EPD_CS, PIN_EPD_DC, PIN_EPD_RST, PIN_EPD_BUSY);
 GFXcanvas1 gfx(SCREEN_W, SCREEN_H);
 bool sHasContent = false;
 
+// --- BUSY line as an event ---------------------------------------------------
+// The panel holds BUSY low while it works (a full refresh is seconds) and
+// GxEPD2 waits on it by sampling the pin every 1 ms. Its busy callback is
+// called on every turn of that wait, so we make the callback sleep until
+// BUSY's rising edge (GPIO interrupt) instead: the driver's own loop then
+// turns about once per panel operation. GxEPD2 re-reads the pin and keeps
+// its 10 s timeout after each call, so a missed edge can only cost one
+// kBusySliceMs nap, never a hang.
+constexpr uint32_t kBusySliceMs = 500;
+SemaphoreHandle_t sPanelIdle = nullptr;
+
+void ARDUINO_ISR_ATTR onPanelIdle() {
+  BaseType_t woken = pdFALSE;
+  xSemaphoreGiveFromISR(sPanelIdle, &woken);
+  if (woken) portYIELD_FROM_ISR();
+}
+
+void waitForPanelIdle(const void*) {
+  // An edge between GxEPD2's pin read and this call has already given the
+  // semaphore, so this returns at once; a stale give from an earlier
+  // operation only costs one extra pin read in the driver.
+  xSemaphoreTake(sPanelIdle, pdMS_TO_TICKS(kBusySliceMs));
+}
+
+void armBusyEvent() {
+  if (!sPanelIdle) sPanelIdle = xSemaphoreCreateBinary();
+  if (!sPanelIdle) return;  // keep the driver's own 1 ms polling
+  attachInterrupt(PIN_EPD_BUSY, onPanelIdle, RISING);
+  epd.setBusyCallback(waitForPanelIdle);
+}
+
 // --- frame persistence -----------------------------------------------------
 // Each 100-byte row is XORed with the row above (so repeated rows, vertical
 // strokes and the white background all become 0x00), then coded as tokens:
@@ -129,6 +160,7 @@ bool begin() {
 
   bool restored = loadFrame(gfx.getBuffer());
   epd.init(0, !restored /*initial*/, 10 /*reset ms, driver default*/, false);
+  armBusyEvent();  // after init(), which sets the BUSY pin's mode
   if (restored) {
     restoreControllerBuffers(gfx.getBuffer());
     sHasContent = true;

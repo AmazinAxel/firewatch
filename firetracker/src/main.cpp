@@ -76,12 +76,11 @@ void loop() {
 
 // Block until associated (or timeout). Auto-reconnect does the reconnecting;
 // even while it retries the radio stays powered, so the keepalive load persists.
+// Sleeps on the core's Wi-Fi event group: the GOT_IP event wakes this task
+// the moment the link is up (the same event that sets WL_CONNECTED), and
+// the disconnect events clear the bit again, so there is no status polling.
 void waitForWiFi() {
-  uint32_t start = millis();
-  while (WiFi.status() != WL_CONNECTED &&
-         millis() - start < WIFI_CONNECT_TIMEOUT_MS) {
-    delay(200);
-  }
+  WiFi.waitStatusBits(STA_HAS_IP_BIT, WIFI_CONNECT_TIMEOUT_MS);
 }
 
 void takeAndSendReading() {

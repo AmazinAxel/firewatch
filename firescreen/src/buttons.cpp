@@ -17,6 +17,15 @@ constexpr uint64_t kWakeMask = (1ULL << PIN_KEY_REFRESH) |
 constexpr int kHeldPins[] = {PIN_BATT_EN, PIN_KEY_REFRESH, PIN_KEY_RANGE,
                              PIN_KEY_FULL};
 
+// Given by the refresh key's release edge while refreshKeyHeldLong() waits.
+SemaphoreHandle_t sRefreshReleased = nullptr;
+
+void ARDUINO_ISR_ATTR onRefreshKeyReleased() {
+  BaseType_t woken = pdFALSE;
+  xSemaphoreGiveFromISR(sRefreshReleased, &woken);
+  if (woken) portYIELD_FROM_ISR();
+}
+
 }  // namespace
 
 Wake cause() {
@@ -38,14 +47,30 @@ Wake cause() {
   }
 }
 
+// Sleeps until the key's release edge (GPIO interrupt) or the hold time,
+// instead of sampling the pin every few ms. A contact bounce that wakes the
+// wait while the key still reads low just goes back to sleep for the rest.
 bool refreshKeyHeldLong() {
   pinMode(PIN_KEY_REFRESH, INPUT_PULLUP);
+  if (!sRefreshReleased) sRefreshReleased = xSemaphoreCreateBinary();
+  if (!sRefreshReleased) return false;
+  xSemaphoreTake(sRefreshReleased, 0);  // drop a stale release
+  attachInterrupt(PIN_KEY_REFRESH, onRefreshKeyReleased, RISING);
   uint32_t start = millis();
+  bool held = false;
+  // The pin is read after the interrupt is armed, so a release just before
+  // it is seen here, and one after it gives the semaphore.
   while (digitalRead(PIN_KEY_REFRESH) == LOW) {
-    if (millis() - start >= KEY_HOLD_FULL_MS) return true;
-    delay(10);
+    uint32_t elapsed = millis() - start;
+    if (elapsed >= KEY_HOLD_FULL_MS) {
+      held = true;
+      break;
+    }
+    xSemaphoreTake(sRefreshReleased,
+                   pdMS_TO_TICKS(KEY_HOLD_FULL_MS - elapsed) + 1);
   }
-  return false;
+  detachInterrupt(PIN_KEY_REFRESH);
+  return held;
 }
 
 void armAndSleep(uint64_t sleepUs) {

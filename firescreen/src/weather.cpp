@@ -85,7 +85,8 @@ Quality fetchForecast(WiFiClientSecure& client, const char* url,
     f.headerNow = timeutil::parseHttpDate(http.header("Date").c_str());
 
   JsonDocument doc;
-  DeserializationError err = deserializeJson(doc, http.getStream());
+  net::WaitingStream body(http.getStream(), HTTP_TIMEOUT_MS);
+  DeserializationError err = deserializeJson(doc, body);
   http.end();
   if (err) {
     Serial.printf("weather: json %s\n", err.c_str());
