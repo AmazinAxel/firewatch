@@ -6,6 +6,7 @@
 
 #include <HTTPClient.h>
 #include <IPAddress.h>
+#include <WiFiClientSecure.h>
 
 namespace net {
 
@@ -20,6 +21,11 @@ bool connect();
 // Shared request settings: HTTP/1.0 (no chunked framing — bodies are parsed
 // straight off the stream) and HTTP_TIMEOUT_MS for connect and reads.
 void setupHttp(HTTPClient& http);
+
+// Accept only servers with a certificate for their name from a public CA
+// (the Mozilla roots in the Arduino core's mbedtls). Needs no clock: that
+// build doesn't check expiry dates.
+void checkCertificates(WiFiClientSecure& client);
 
 // Resolve HOMELAB_HOST. Uses the RTC-cached IP when present; falls back to
 // an mDNS query for *.local names or DNS otherwise. Returns INADDR_NONE on

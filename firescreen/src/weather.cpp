@@ -158,7 +158,7 @@ Quality fetchForecast(WiFiClientSecure& client, const char* url,
 void fetch(CurrentWeather& cur, DayForecast days[2], RhSeries& rh,
            time_t& nowOut) {
   WiFiClientSecure client;
-  client.setInsecure();  // public weather data; skip cert store to save RAM/time
+  net::checkCertificates(client);
   // Take the first complete response; if none is complete, the first one
   // that at least has current conditions.
   std::unique_ptr<Forecast> best, f;

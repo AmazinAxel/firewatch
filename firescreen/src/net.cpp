@@ -8,6 +8,8 @@
 
 #include "config.h"
 
+extern const uint8_t kRootCas[] asm("_binary_x509_crt_bundle_start");
+
 namespace net {
 namespace {
 
@@ -53,6 +55,10 @@ void setupHttp(HTTPClient& http) {
   http.useHTTP10(true);
   http.setTimeout(HTTP_TIMEOUT_MS);
   http.setConnectTimeout(HTTP_TIMEOUT_MS);
+}
+
+void checkCertificates(WiFiClientSecure& client) {
+  client.setCACertBundle(kRootCas);
 }
 
 void rememberConnection() {
